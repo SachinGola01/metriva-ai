@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 3 (`0.1.0` Pre-Alpha):**
-> MetrivaAI has completed Phase 1 (project foundation & CI), Phase 2 (core domain models, 4-tier configuration, exception hierarchy, and structured logging), and Phase 3 (Universal Model Adapter System, `AdapterRegistry`, `ModelCapabilities`, framework adapters, and safe artifact format inspection). Hardened artifact loading, evaluation engines, CLI commands, Python SDK `audit()`, AI engines, Local Agent, and Web Platform features remain **planned**.
+> **Project Status — Phase 4 (`0.1.0` Pre-Alpha):**
+> MetrivaAI has completed Phases 1–4: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, and the Universal ML Evaluation Engine (`EvaluationEngine`, `MetricRegistry`, classification/regression/clustering metrics, confusion matrices, and probability calibration). Data quality, robustness, drift, explainability, hardened artifact loading, CLI commands, Python SDK `audit()`, AI engines, Local Agent, and Web Platform features remain **planned**.
 
 ---
 
@@ -42,7 +42,7 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 | **Core Contracts & Config** | **Implemented (Phase 2)** | Validated Pydantic v2 domain models, 4-tier config loader, `MetrivaError` hierarchy, secret-safe structured logging |
 | **Model Adapters** | **Implemented (Phase 3)** | `BaseModelAdapter`, `ModelCapabilities`, `AdapterRegistry`, in-memory adapters (`scikit-learn`, `XGBoost`, `LightGBM`, `PyTorch`, `TensorFlow`, `ONNX`, `Custom`), and safe non-deserializing artifact inspection |
 | **Security & Isolation** | Planned | Safe model deserialization, workspace path guards, and execution isolation |
-| **Evaluation** | Planned | Task-aware metrics (classification, regression, clustering), calibration, slice analysis, and error breakdowns |
+| **Evaluation** | **Implemented (Phase 4)** | `EvaluationEngine`, extensible `MetricRegistry`, classification (binary/multiclass/multilabel + confusion matrix), regression, clustering, and probability calibration (Brier, Log Loss, ECE) |
 | **Data Quality** | Planned | Missingness, schema validation, leakage heuristics, class imbalance, and duplicate/outlier checks |
 | **Robustness** | Planned | Perturbation testing, noise sensitivity, boundary stress tests, and invariance checks |
 | **Drift Detection** | Planned | Covariate, label, and prediction drift comparisons between reference and target datasets |
@@ -56,7 +56,7 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 
 ## Installation Status
 
-MetrivaAI is **under development (Phase 3: `0.1.0`)**. The base package (`pydantic>=2.0`) remains lightweight; framework integrations are optional (`[sklearn]`, `[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[all]`).
+MetrivaAI is **under development (Phase 4: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`); heavy ML framework integrations stay optional (`[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[all]`).
 
 ```bash
 git clone https://github.com/SachinGola01/metriva-ai.git
@@ -80,6 +80,11 @@ See [docs/installation.md](docs/installation.md) for development setup details.
 - [Supported Frameworks](docs/supported-frameworks.md)
 - [Custom Adapter Guide](docs/custom-adapter-guide.md)
 - [Artifact Format Support](docs/artifact-format-support.md)
+- [Evaluation Engine](docs/evaluation-engine.md)
+- [Classification Metrics](docs/classification-metrics.md)
+- [Regression Metrics](docs/regression-metrics.md)
+- [Clustering Metrics](docs/clustering-metrics.md)
+- [Probability & Calibration](docs/probability-and-calibration.md)
 - [Development Roadmap (15 Phases)](docs/roadmap.md)
 - [Installation Guide](docs/installation.md)
 - [Development Standards](docs/development.md)

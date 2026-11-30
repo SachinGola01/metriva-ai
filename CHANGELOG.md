@@ -8,6 +8,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 4 (`metriva.evaluation`)**:
+  - Added `EvaluationEngine` orchestrator, `BaseTaskEvaluator`, `NormalizedPredictions`, and `prepare_evaluation_inputs` supporting NumPy, Pandas DataFrame/Series, and Python sequences without mutating inputs.
+  - Added extensible `MetricRegistry` (`create_default_metric_registry`, `get_default_metric_registry`) with metadata, optimization directions, task compatibility, and duplicate guards.
+  - Added classification metrics (accuracy, balanced accuracy, precision/recall/F1 + macro/micro/weighted/samples averages, confusion matrix with normalization, specificity, MCC, Cohen's kappa, ROC-AUC/OvR/OvO, PR-AUC, Log Loss, Brier Score, top-k accuracy, Hamming loss, Jaccard).
+  - Added regression metrics (MAE, MSE, RMSE, R2, Explained Variance, MedAE, Max Error, MAPE with zero-target policy, sMAPE, MSLE, MASE with optional `y_train`) with single/multi-output support.
+  - Added clustering evaluation separating internal metrics (Silhouette, Calinski-Harabasz, Davies-Bouldin) from optional external metrics (`adjusted_rand`, `normalized_mutual_info`, `homogeneity`, `completeness`, `v_measure`).
+  - Added probability validation, Brier score, Log Loss, reliability curve binning, and Expected Calibration Error (ECE) in `metriva.evaluation.calibration`.
+  - Added JSON-safe `EvaluationResult` schema (`to_audit_result_metrics()`, explicit undefined metric tracking with zero `NaN`/`Infinity`).
+  - Added `numpy>=1.26` and `scikit-learn>=1.4` to core `dependencies` (and `pandas>=2.1` to `dev`), plus Phase 4 tests and documentation.
 - **Phase 3 (`metriva.adapters`)**:
   - Added `BaseModelAdapter`, `ModelAdapterProtocol`, `ArtifactFormat`, `ArtifactInspectionResult`, and `ModelCapabilities` (tri-state runtime capability reporting).
   - Added `AdapterRegistry`, deterministic framework MRO detection (`detect_framework_hints_from_object`), and safe non-deserializing artifact format inspection (`inspect_artifact`).

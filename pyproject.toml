@@ -37,10 +37,12 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-# Core runtime dependencies kept lightweight (Pydantic v2 for validated contracts).
-# Heavy ML frameworks and optional features remain in [project.optional-dependencies].
+# Core runtime dependencies kept lightweight (Pydantic v2 + NumPy + scikit-learn
+# for core schemas and evaluation metrics). Heavy deep learning frameworks remain optional.
 dependencies = [
     "pydantic>=2.0",
+    "numpy>=1.26",
+    "scikit-learn>=1.4",
 ]
 
 [project.urls]
@@ -114,6 +116,7 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "build>=1.2",
+    "pandas>=2.1",
     "pyyaml>=6.0",
     "types-PyYAML>=6.0",
     "tomli>=2.0; python_version < '3.11'",

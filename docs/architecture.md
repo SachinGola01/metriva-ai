@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 3 (Core Domain Models, Configuration, Error System & Universal Model Adapter System Implemented). `metriva.core` contracts and `metriva.adapters` framework integration + safe artifact inspection are implemented; hardened artifact deserialization, ML evaluation engines, CLI commands, SDK `audit()`, AI engines, Local Agent, and Web services remain **planned** for upcoming phases.
+> **Status:** Phase 4 (Core Engine Contracts, Universal Model Adapter System & Universal ML Evaluation Engine Implemented). `metriva.core`, `metriva.adapters`, and `metriva.evaluation` are implemented; data quality, robustness, drift, explainability, benchmarking, hardened artifact loading, CLI commands, SDK `audit()`, AI engines, Local Agent, and Web services remain **planned** for future phases.
 
 ## 1. Architectural Overview
 
@@ -115,7 +115,7 @@ Each analytical capability is isolated into a focused package so modules remain 
 | Module | Responsibility |
 | --- | --- |
 | `metriva.data_quality` | Schema verification, missingness analysis, duplicate detection, class imbalance checks, outlier flags, and data-leakage heuristics. |
-| `metriva.evaluation` | Task-aware metrics (classification, regression, ranking), probability calibration, confusion matrices, and subgroup/slice performance breakdowns. |
+| `metriva.evaluation` | **Implemented (Phase 4)** — `EvaluationEngine`, `MetricRegistry`, classification (binary/multiclass/multilabel + confusion matrix), regression, clustering, and probability/calibration (ECE, Brier, Log Loss) evaluation producing JSON-safe `EvaluationResult`. See [Evaluation Engine](evaluation-engine.md). |
 | `metriva.robustness` | Noise injection, feature perturbation sensitivity, missing-feature degradation, and boundary stress tests. |
 | `metriva.drift` | Covariate, label, and prediction distribution shift checks comparing reference baselines against target datasets. |
 | `metriva.explainability` | Global and local feature attribution, permutation importance, and error-slice explanations. |

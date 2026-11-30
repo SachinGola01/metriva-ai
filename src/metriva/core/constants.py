@@ -27,14 +27,25 @@ DEFAULT_AUDIT_MODULES: tuple[AuditModule, ...] = (
 BINARY_CLASSIFICATION_METRICS: frozenset[str] = frozenset(
     {
         "accuracy",
+        "average_precision",
         "balanced_accuracy",
         "brier_score",
+        "cohen_kappa",
         "f1",
+        "f1_macro",
+        "f1_micro",
+        "f1_weighted",
         "log_loss",
         "mcc",
         "pr_auc",
         "precision",
+        "precision_macro",
+        "precision_micro",
+        "precision_weighted",
         "recall",
+        "recall_macro",
+        "recall_micro",
+        "recall_weighted",
         "roc_auc",
         "specificity",
     }
@@ -44,6 +55,7 @@ MULTICLASS_CLASSIFICATION_METRICS: frozenset[str] = frozenset(
     {
         "accuracy",
         "balanced_accuracy",
+        "brier_score",
         "cohen_kappa",
         "f1",
         "f1_macro",
@@ -62,6 +74,7 @@ MULTICLASS_CLASSIFICATION_METRICS: frozenset[str] = frozenset(
         "roc_auc",
         "roc_auc_ovo",
         "roc_auc_ovr",
+        "top_k_accuracy",
     }
 )
 
@@ -89,9 +102,11 @@ REGRESSION_METRICS: frozenset[str] = frozenset(
         "explained_variance",
         "mae",
         "mape",
+        "mase",
         "max_error",
         "medae",
         "mse",
+        "msle",
         "r2",
         "rmse",
         "smape",

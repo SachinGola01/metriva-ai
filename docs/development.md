@@ -1,6 +1,6 @@
 # Development Standards & Workflow
 
-This guide defines the engineering standards established across Phases 1–3 for all MetrivaAI code and documentation.
+This guide defines the engineering standards established across Phases 1–4 for all MetrivaAI code and documentation.
 
 For detailed design references, see:
 - [Core Domain Models](core-domain-models.md)
@@ -8,6 +8,7 @@ For detailed design references, see:
 - [Error Handling & Logging](error-handling.md)
 - [Model Adapter Architecture](model-adapter-architecture.md)
 - [Custom Adapter Guide](custom-adapter-guide.md)
+- [Evaluation Engine](evaluation-engine.md)
 
 ---
 
