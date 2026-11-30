@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 2 (Core Domain Models, Configuration & Error System Implemented). Canonical contracts (`metriva.core.models`, `enums`, `config`, `config_loader`, `exceptions`, `logging`, `validation`) are implemented; runtime ML evaluation, adapters, CLI commands, SDK APIs, AI engines, Local Agent, and Web services remain **planned** for Phases 3–15.
+> **Status:** Phase 3 (Core Domain Models, Configuration, Error System & Universal Model Adapter System Implemented). `metriva.core` contracts and `metriva.adapters` framework integration + safe artifact inspection are implemented; hardened artifact deserialization, ML evaluation engines, CLI commands, SDK `audit()`, AI engines, Local Agent, and Web services remain **planned** for upcoming phases.
 
 ## 1. Architectural Overview
 
@@ -97,11 +97,14 @@ See [ADR-001: Shared Core Engine](decisions/ADR-001-shared-core-engine.md), [Cor
 
 ## 4. Model Adapter Layer (`metriva.adapters`)
 
-Machine learning frameworks vary widely in serialization formats, input tensor expectations, and prediction APIs. The Adapter layer isolates framework specifics behind a unified internal contract:
+Machine learning frameworks vary widely in serialization formats, input tensor expectations, and prediction APIs. The Adapter layer isolates framework specifics behind a unified contract implemented in Phase 3:
 
-- **Unified Adapter Interface**: Standardizes capability discovery (`predict`, `predict_proba`, feature metadata, input/output shapes, framework version) and lifecycle management (load, validate, infer, unload).
-- **Optional Framework Dependencies**: Each framework adapter (`scikit-learn`, `PyTorch`, `TensorFlow`, `XGBoost`, `LightGBM`, `ONNX`) lives behind optional extras so the base MetrivaAI installation remains lightweight.
-- **Safe Loading Hooks**: Integrates with `metriva.security` before loading serialized files to enforce format allowlists, checksum verification, and isolation policies.
+- **Unified Adapter Interface (`BaseModelAdapter`, `ModelCapabilities`)**: Standardizes runtime capability inspection (`predict`, `predict_proba`, `decision_function`, `feature_importance`, `feature_names`, `metadata_inspection`, `batch_inference`, `serialization`, `native_loading`), metadata extraction (`ModelMetadata`), and normalized inference.
+- **Registry & Framework Detection (`AdapterRegistry`, `detect_framework_hints_from_object`)**: Automatically identifies in-memory model objects across `scikit-learn`, `XGBoost`, `LightGBM`, `PyTorch`, `TensorFlow/Keras`, and `ONNX Runtime` while supporting explicit disambiguation and custom user adapters (`CustomModelAdapter`).
+- **Optional Framework Dependencies**: Each framework adapter lives behind optional extras (`sklearn`, `xgboost`, `lightgbm`, `pytorch`, `tensorflow`, `onnx`, `all`) so the base MetrivaAI installation remains lightweight.
+- **Safe Artifact Inspection (`inspect_artifact`)**: Inspects file readability, size, extensions, and header magic bytes without deserializing untrusted binaries; hardened sandboxed loading remains planned in `metriva.security`.
+
+See [Model Adapter Architecture](model-adapter-architecture.md), [Supported Frameworks](supported-frameworks.md), [Custom Adapter Guide](custom-adapter-guide.md), and [Artifact Format Support](artifact-format-support.md).
 
 ---
 

@@ -75,6 +75,9 @@ sklearn = [
     "numpy>=1.26",
     "pandas>=2.1",
 ]
+pytorch = [
+    "torch>=2.2",
+]
 torch = [
     "torch>=2.2",
 ]
@@ -83,12 +86,15 @@ tensorflow = [
 ]
 xgboost = [
     "xgboost>=2.0",
+    "numpy>=1.26",
 ]
 lightgbm = [
     "lightgbm>=4.0",
+    "numpy>=1.26",
 ]
 onnx = [
     "onnxruntime>=1.17",
+    "numpy>=1.26",
 ]
 explainability = [
     "shap>=0.45",
@@ -96,6 +102,9 @@ explainability = [
 web = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
+]
+all = [
+    "metriva-ai[yaml,cli,core,sklearn,xgboost,lightgbm,pytorch,tensorflow,onnx,explainability,web]",
 ]
 
 # Development and CI quality tooling

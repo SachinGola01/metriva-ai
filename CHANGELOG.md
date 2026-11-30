@@ -8,6 +8,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 3 (`metriva.adapters`)**:
+  - Added `BaseModelAdapter`, `ModelAdapterProtocol`, `ArtifactFormat`, `ArtifactInspectionResult`, and `ModelCapabilities` (tri-state runtime capability reporting).
+  - Added `AdapterRegistry`, deterministic framework MRO detection (`detect_framework_hints_from_object`), and safe non-deserializing artifact format inspection (`inspect_artifact`).
+  - Added framework adapters (`SklearnAdapter`, `XGBoostAdapter`, `LightGBMAdapter`, `PyTorchAdapter`, `TensorFlowAdapter`, `ONNXAdapter`) and extensible `CustomModelAdapter`.
+  - Added adapter-specific exceptions (`AdapterRegistrationError`, `AdapterDetectionError`, `MissingDependencyError`) inheriting from `metriva.core.exceptions.AdapterError`.
+  - Added `[project.optional-dependencies]` groups (`pytorch`, `all`, plus updated `xgboost`, `lightgbm`, `onnx`) in `pyproject.toml`.
+  - Added unit and framework integration tests (`tests/unit/test_adapter_core.py`, `tests/integration/test_adapter_frameworks.py`) and adapter documentation (`docs/model-adapter-architecture.md`, `docs/supported-frameworks.md`, `docs/custom-adapter-guide.md`, `docs/artifact-format-support.md`).
 - **Phase 2 (`metriva.core`)**:
   - Added core string enumerations (`TaskType`, `FrameworkType`, `ExecutionMode`, `AuditStatus`, `AuditModule`, `DatasetFormat`, `LogLevel`, `LogFormat`, `ReportFormat`, `RecommendationCategory`, `SeverityLevel`, `ExperimentStatus`) in `metriva.core.enums`.
   - Added Pydantic v2 validated domain contracts (`EvaluationConfig`, `ModelMetadata`, `DatasetMetadata`, `AuditConfig`, `AuditResult`, `Recommendation`, `OptimizationExperiment`) in `metriva.core.models`.

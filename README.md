@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 1 (Foundation & Architecture):**
-> MetrivaAI is currently under active early development. Only the repository foundation, package layout, architectural specifications, and baseline validation tests exist in this phase. Model evaluation, CLI commands, SDK workflows, AI engines, Local Agent, and Web Platform features are **planned** and not yet implemented.
+> **Project Status — Phase 3 (`0.1.0` Pre-Alpha):**
+> MetrivaAI has completed Phase 1 (project foundation & CI), Phase 2 (core domain models, 4-tier configuration, exception hierarchy, and structured logging), and Phase 3 (Universal Model Adapter System, `AdapterRegistry`, `ModelCapabilities`, framework adapters, and safe artifact format inspection). Hardened artifact loading, evaluation engines, CLI commands, Python SDK `audit()`, AI engines, Local Agent, and Web Platform features remain **planned**.
 
 ---
 
@@ -35,26 +35,28 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 
 ---
 
-## Planned Capabilities
+## Current & Planned Capabilities
 
-| Domain | Planned Scope |
-| --- | --- |
-| **Model Adapters** | Framework-agnostic adapters for `scikit-learn`, `PyTorch`, `TensorFlow`, `XGBoost`, `LightGBM`, and `ONNX` |
-| **Evaluation** | Task-aware metrics (classification, regression, ranking), calibration, slice analysis, and error breakdowns |
-| **Data Quality** | Missingness, schema validation, leakage heuristics, class imbalance, and duplicate/outlier checks |
-| **Robustness** | Perturbation testing, noise sensitivity, boundary stress tests, and invariance checks |
-| **Drift Detection** | Covariate, label, and prediction drift comparisons between reference and target datasets |
-| **Explainability** | Global and local feature attribution, permutation importance, and slice explanations |
-| **Benchmarking** | Baseline comparisons, latency/memory profiling, and candidate regression gates |
-| **AI Diagnosis & Optimization** | Structured weakness diagnosis, experiment planning, and controlled candidate validation |
-| **Reporting & Storage** | Reproducible JSON/HTML/Markdown audit reports and local experiment artifact tracking |
-| **Security & Local Agent** | Safe model-loading policies, job isolation, and authenticated localhost browser-to-agent execution |
+| Domain | Status | Scope |
+| --- | --- | --- |
+| **Core Contracts & Config** | **Implemented (Phase 2)** | Validated Pydantic v2 domain models, 4-tier config loader, `MetrivaError` hierarchy, secret-safe structured logging |
+| **Model Adapters** | **Implemented (Phase 3)** | `BaseModelAdapter`, `ModelCapabilities`, `AdapterRegistry`, in-memory adapters (`scikit-learn`, `XGBoost`, `LightGBM`, `PyTorch`, `TensorFlow`, `ONNX`, `Custom`), and safe non-deserializing artifact inspection |
+| **Security & Isolation** | Planned | Safe model deserialization, workspace path guards, and execution isolation |
+| **Evaluation** | Planned | Task-aware metrics (classification, regression, clustering), calibration, slice analysis, and error breakdowns |
+| **Data Quality** | Planned | Missingness, schema validation, leakage heuristics, class imbalance, and duplicate/outlier checks |
+| **Robustness** | Planned | Perturbation testing, noise sensitivity, boundary stress tests, and invariance checks |
+| **Drift Detection** | Planned | Covariate, label, and prediction drift comparisons between reference and target datasets |
+| **Explainability** | Planned | Global and local feature attribution, permutation importance, and slice explanations |
+| **Benchmarking** | Planned | Baseline comparisons, latency/memory profiling, and candidate regression gates |
+| **AI Diagnosis & Optimization** | Planned | Structured weakness diagnosis, experiment planning, and controlled candidate validation |
+| **Reporting & Storage** | Planned | Reproducible JSON/HTML/Markdown audit reports and local experiment artifact tracking |
+| **CLI, SDK & Local Agent / Web** | Planned | Terminal commands (`metriva`), `metriva.audit()`, and browser dashboard via Local Agent |
 
 ---
 
 ## Installation Status
 
-MetrivaAI is **under development (Phase 1: `0.1.0`)**. The Python package structure is installable for development and architecture validation, while runtime features are still being built across Phases 2–15.
+MetrivaAI is **under development (Phase 3: `0.1.0`)**. The base package (`pydantic>=2.0`) remains lightweight; framework integrations are optional (`[sklearn]`, `[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[all]`).
 
 ```bash
 git clone https://github.com/SachinGola01/metriva-ai.git
@@ -71,6 +73,13 @@ See [docs/installation.md](docs/installation.md) for development setup details.
 ## Documentation
 
 - [Architecture Overview](docs/architecture.md)
+- [Core Domain Models](docs/core-domain-models.md)
+- [Configuration Reference](docs/configuration-reference.md)
+- [Error Handling & Logging](docs/error-handling.md)
+- [Model Adapter Architecture](docs/model-adapter-architecture.md)
+- [Supported Frameworks](docs/supported-frameworks.md)
+- [Custom Adapter Guide](docs/custom-adapter-guide.md)
+- [Artifact Format Support](docs/artifact-format-support.md)
 - [Development Roadmap (15 Phases)](docs/roadmap.md)
 - [Installation Guide](docs/installation.md)
 - [Development Standards](docs/development.md)
