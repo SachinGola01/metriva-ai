@@ -301,7 +301,10 @@ def validate_probability_outputs(
         )
 
     # Clip tiny floating-point overshoot (e.g. 1.00000001) without altering valid probs.
-    clipped = np.clip(y_proba.astype(float, copy=False), 0.0, 1.0)
+    clipped: npt.NDArray[Any] = np.asarray(
+        np.clip(y_proba.astype(float, copy=False), 0.0, 1.0),
+        dtype=float,
+    )
 
     if clipped.ndim == 2 and task_type != TaskType.MULTILABEL_CLASSIFICATION:
         if clipped.shape[1] == 0:

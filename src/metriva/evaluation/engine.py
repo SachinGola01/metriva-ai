@@ -139,10 +139,12 @@ class EvaluationEngine:
 
         for metric_id in metric_ids:
             if not self.metric_registry.has(metric_id):
-                reason = f"Metric '{metric_id}' has no registered calculator in MetricRegistry."
+                skip_reason = (
+                    f"Metric '{metric_id}' has no registered calculator in MetricRegistry."
+                )
                 values[metric_id] = None
-                undefined_reasons[metric_id] = reason
-                warnings.append(f"{metric_id}: {reason}")
+                undefined_reasons[metric_id] = skip_reason
+                warnings.append(f"{metric_id}: {skip_reason}")
                 metadata[metric_id] = MetricMetadataEntry(
                     metric_id=metric_id,
                     display_name=metric_id,
@@ -150,7 +152,7 @@ class EvaluationEngine:
                     optimization_direction="none",
                     required_prediction_type="predictions",
                     status=MetricStatus.SKIPPED,
-                    reason=reason,
+                    reason=skip_reason,
                 )
                 continue
 
@@ -162,6 +164,7 @@ class EvaluationEngine:
                     context={"metric_id": metric_id, "task_type": task_type.value},
                 )
 
+            reason: str | None = None
             score = entry.calculator(context)
             if score is None:
                 reason = undefined_reasons.get(
@@ -179,7 +182,6 @@ class EvaluationEngine:
                     status = MetricStatus.UNDEFINED
                 else:
                     values[metric_id] = float(score)
-                    reason = None
                     status = MetricStatus.COMPUTED
 
             metadata[metric_id] = MetricMetadataEntry(
