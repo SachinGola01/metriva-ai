@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Architectural Blueprint (Phase 1 Foundation). None of the runtime engines, adapters, CLI commands, SDK APIs, or Web services described below are implemented yet; this document defines the target system architecture and boundaries.
+> **Status:** Phase 2 (Core Domain Models, Configuration & Error System Implemented). Canonical contracts (`metriva.core.models`, `enums`, `config`, `config_loader`, `exceptions`, `logging`, `validation`) are implemented; runtime ML evaluation, adapters, CLI commands, SDK APIs, AI engines, Local Agent, and Web services remain **planned** for Phases 3–15.
 
 ## 1. Architectural Overview
 
@@ -77,13 +77,21 @@ flowchart TB
 
 ## 3. Shared Core Engine (`metriva.core`)
 
-The Core Engine is the single source of truth for MetrivaAI execution:
+The Core Engine is the single source of truth for MetrivaAI execution.
 
-- **Canonical Contracts & Schemas**: Defines typed job requests, dataset descriptors, metric result structures, diagnostic findings, and optimization candidate records.
-- **Pipeline Orchestrator**: Executes deterministic, configurable audit and experiment pipelines (e.g., data validation -> baseline evaluation -> robustness/drift/explainability -> AI diagnosis -> controlled optimization).
-- **Custom Exception Hierarchy & Structured Logging**: Ensures failures (bad schemas, incompatible adapters, blocked unsafe artifacts, resource timeouts) surface consistently across CLI exit codes, Python exceptions, and Web/Agent status events.
+### Implemented in Phase 2
+- **Canonical Contracts & Schemas (`metriva.core.models`, `metriva.core.enums`)**: Typed Pydantic v2 domain models (`EvaluationConfig`, `ModelMetadata`, `DatasetMetadata`, `AuditConfig`, `AuditResult`, `Recommendation`, `OptimizationExperiment`) and stable string enums (`TaskType`, `FrameworkType`, `ExecutionMode`, `AuditStatus`, etc.) shared across all future interfaces.
+- **Centralized Configuration (`metriva.core.config`, `metriva.core.config_loader`)**: 4-tier configuration precedence (programmatic overrides > `METRIVA_*` environment variables > optional YAML/JSON file > built-in local-first defaults).
+- **Custom Exception Hierarchy & Structured Logging (`metriva.core.exceptions`, `metriva.core.logging`, `metriva.core.validation`)**: `MetrivaError` exception tree with cause chaining and secret redaction, non-intrusive structured/human logging, and deterministic validation helpers.
 
-See [ADR-001: Shared Core Engine](decisions/ADR-001-shared-core-engine.md) for the rationale behind this design.
+### Planned for Future Phases
+- **Pipeline Orchestrator**: Deterministic audit and optimization job execution coordinating adapters, evaluation, robustness, drift, explainability, benchmarking, AI engines, reporting, and storage.
+
+### Public vs. Internal Boundaries
+- **Top-level package (`metriva`)**: Remains lightweight in Phase 2 (`__version__`, `__version_info__`); the public `metriva.audit(...)` SDK entry point is reserved for Phase 10.
+- **Shared Core Contracts (`metriva.core`)**: Reusable across internal engines and future `cli`, `sdk`, and `local_agent` interface adapters.
+
+See [ADR-001: Shared Core Engine](decisions/ADR-001-shared-core-engine.md), [Core Domain Models](core-domain-models.md), [Configuration Reference](configuration-reference.md), and [Error Handling & Logging](error-handling.md).
 
 ---
 

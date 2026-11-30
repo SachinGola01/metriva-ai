@@ -2,14 +2,14 @@
 
 MetrivaAI is organized into 15 incremental phases, progressing from project foundation to a complete local-first platform across CLI, Python SDK, and Web interfaces.
 
-> **Current Position:** Phase 1 (Project Foundation & Architecture) is active. Phases 2–15 are planned.
+> **Current Position:** Phase 1 (Project Foundation) and Phase 2 (Core Domain Models, Config & Error System) are complete. Phases 3–15 are planned.
 
 ---
 
 | Phase | Title | Status | Primary Scope |
 | --- | --- | --- | --- |
-| **Phase 1** | **Project Foundation & Architecture** | **In Progress / Completing** | Repository inspection, `src/` package layout, `pyproject.toml`, documentation, ADR-001, development standards, CI workflow, baseline validation tests. |
-| **Phase 2** | **Core Domain Models, Config & Error System** | Planned | Canonical request/response schemas, configuration loader, custom exception hierarchy, structured logging, and run context in `metriva.core`. |
+| **Phase 1** | **Project Foundation & Architecture** | **Completed** | Repository inspection, `src/` package layout, `pyproject.toml`, documentation, ADR-001, development standards, CI workflow, baseline validation tests. |
+| **Phase 2** | **Core Domain Models, Config & Error System** | **Completed** | Pydantic v2 domain contracts, task/framework enums, 4-tier configuration loader with env overrides & optional YAML, `MetrivaError` hierarchy, structured logging, and validation utilities in `metriva.core`. |
 | **Phase 3** | **Security Foundations & Safe Artifact Policies** | Planned | Path traversal guards, artifact hashing, format risk classification, unsafe deserialization policies, and secret redaction in `metriva.security`. |
 | **Phase 4** | **Model Adapter Layer & Scikit-Learn Adapter** | Planned | Framework-agnostic `ModelAdapter` protocol, registry, capability inspection, and reference `scikit-learn` adapter in `metriva.adapters`. |
 | **Phase 5** | **Data Quality & Dataset Validation Engine** | Planned | Schema verification, missingness, duplicate detection, class imbalance, outlier diagnostics, and leakage heuristics in `metriva.data_quality`. |

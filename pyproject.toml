@@ -37,9 +37,11 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-# Base installation stays lightweight in Phase 1; runtime and framework
-# integrations will be added incrementally in their respective phases.
-dependencies = []
+# Core runtime dependencies kept lightweight (Pydantic v2 for validated contracts).
+# Heavy ML frameworks and optional features remain in [project.optional-dependencies].
+dependencies = [
+    "pydantic>=2.0",
+]
 
 [project.urls]
 Homepage = "https://github.com/SachinGola01/metriva-ai"
@@ -52,13 +54,17 @@ Issues = "https://github.com/SachinGola01/metriva-ai/issues"
 # `metriva.cli.main` exists.
 
 [project.optional-dependencies]
-# Future CLI and core runtime groups
+# Optional YAML configuration file support
+yaml = [
+    "pyyaml>=6.0",
+]
+
+# Future CLI and tabular runtime groups
 cli = [
     "typer>=0.12",
     "rich>=13.7",
 ]
 core = [
-    "pydantic>=2.0",
     "numpy>=1.26",
     "pandas>=2.1",
 ]
@@ -99,6 +105,8 @@ dev = [
     "ruff>=0.6",
     "mypy>=1.11",
     "build>=1.2",
+    "pyyaml>=6.0",
+    "types-PyYAML>=6.0",
     "tomli>=2.0; python_version < '3.11'",
 ]
 

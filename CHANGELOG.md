@@ -8,7 +8,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Planned: Phase 2+ core domain models, adapter interfaces, evaluation metrics, CLI, SDK, AI engines, Local Agent, and Web Platform.
+- **Phase 2 (`metriva.core`)**:
+  - Added core string enumerations (`TaskType`, `FrameworkType`, `ExecutionMode`, `AuditStatus`, `AuditModule`, `DatasetFormat`, `LogLevel`, `LogFormat`, `ReportFormat`, `RecommendationCategory`, `SeverityLevel`, `ExperimentStatus`) in `metriva.core.enums`.
+  - Added Pydantic v2 validated domain contracts (`EvaluationConfig`, `ModelMetadata`, `DatasetMetadata`, `AuditConfig`, `AuditResult`, `Recommendation`, `OptimizationExperiment`) in `metriva.core.models`.
+  - Added centralized configuration schemas (`MetrivaConfig`) and 4-tier loader (`load_config`, `load_config_file`, `load_env_overrides`) supporting built-in defaults, optional YAML/JSON files, `METRIVA_*` environment overrides, and programmatic overrides.
+  - Added the `MetrivaError` exception hierarchy (`metriva.core.exceptions`), secret-safe structured/human logging (`metriva.core.logging`), and deterministic validation utilities (`metriva.core.validation`).
+  - Added `pydantic>=2.0` to core runtime dependencies and optional `yaml` (`pyyaml>=6.0`) extra in `pyproject.toml`.
+  - Added Phase 2 unit and integration test suites and documentation (`docs/core-domain-models.md`, `docs/configuration-reference.md`, `docs/error-handling.md`).
+- Planned: Phase 3+ security policies, adapters, evaluation engines, CLI, SDK, AI engines, Local Agent, and Web Platform.
 
 ## [0.1.0] - 2026-11-30
 

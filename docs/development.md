@@ -1,6 +1,11 @@
 # Development Standards & Workflow
 
-This guide defines the engineering standards established in Phase 1 for all MetrivaAI code and documentation.
+This guide defines the engineering standards established across Phase 1 and Phase 2 for all MetrivaAI code and documentation.
+
+For detailed Core Engine design references, see:
+- [Core Domain Models](core-domain-models.md)
+- [Configuration Reference](configuration-reference.md)
+- [Error Handling & Logging](error-handling.md)
 
 ---
 
@@ -21,8 +26,8 @@ This guide defines the engineering standards established in Phase 1 for all Metr
   - Keep functions small, cohesive, and single-purpose.
   - Avoid circular imports: dependency flow goes downward (`cli` / `sdk` / `local_agent` -> `core` -> domain modules & `adapters` -> `security` / `storage` / `reporting`).
   - Avoid unnecessary global mutable state; pass explicit configuration/context objects.
-- **Error Handling**: Define domain-specific exceptions in `metriva.core` with actionable messages rather than silently swallowing errors or returning misleading defaults.
-- **Logging Strategy**: Use Python's standard `logging` module with structured context fields (run ID, stage, adapter name) and strictly avoid logging raw sensitive data rows, tokens, or secrets.
+- **Error Handling**: All domain/runtime errors inherit from `MetrivaError` (`metriva.core.exceptions`), preserve original causes via `raise ... from exc` or `cause=...`, and redact sensitive context keys automatically.
+- **Logging Strategy**: Use `configure_logging(...)` and `get_logger(...)` from `metriva.core.logging`. MetrivaAI configures only the `metriva` logger namespace (never the root logger), supports `structured` JSON and `human` formats, prevents duplicate handlers, and redacts secrets/tokens automatically.
 - **Cross-Platform Support**:
   - Always use `pathlib.Path` instead of hardcoded `/` or `\` separators.
   - Specify `encoding="utf-8"` explicitly when reading or writing text files (critical on Windows).
