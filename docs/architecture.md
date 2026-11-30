@@ -1,0 +1,181 @@
+# MetrivaAI Architecture
+
+> **Status:** Architectural Blueprint (Phase 1 Foundation). None of the runtime engines, adapters, CLI commands, SDK APIs, or Web services described below are implemented yet; this document defines the target system architecture and boundaries.
+
+## 1. Architectural Overview
+
+MetrivaAI is built around a **local-first**, **single-core** platform design. Rather than building separate evaluation logic for terminal users, Python developers, and browser users, MetrivaAI exposes **three product interfaces** backed by **one shared Core Engine**.
+
+```mermaid
+flowchart TB
+    subgraph Interfaces["Product Interfaces (Thin Entry Points)"]
+        CLI["CLI (`metriva`)"]
+        SDK["Python SDK (`import metriva`)"]
+        WEB["Web Platform (`web/frontend` + `web/backend`)"]
+    end
+
+    AGENT["MetrivaAI Local Agent (`metriva.local_agent`)<br/>Authenticated localhost job runner"]
+
+    subgraph Core["MetrivaAI Core Engine (`metriva.core`)"]
+        ORCH["Pipeline Orchestrator & Contracts"]
+        EVAL["Evaluation (`metriva.evaluation`)"]
+        DQ["Data Quality (`metriva.data_quality`)"]
+        ROB["Robustness (`metriva.robustness`)"]
+        DRIFT["Drift Detection (`metriva.drift`)"]
+        XAI["Explainability (`metriva.explainability`)"]
+        BENCH["Benchmarking (`metriva.benchmarking`)"]
+        AI_REC["AI Recommendation Engine (`metriva.ai`)"]
+        AI_OPT["AI Optimization Engine (`metriva.ai`)"]
+    end
+
+    ADAPT["Model Adapter Layer (`metriva.adapters`)<br/>sklearn · PyTorch · TensorFlow · XGBoost · LightGBM · ONNX"]
+    SEC["Security & Isolation (`metriva.security`)"]
+    STORE["Local Storage (`metriva.storage`)"]
+    REP["Reporting (`metriva.reporting`)"]
+
+    CLI --> ORCH
+    SDK --> ORCH
+    WEB <-->|"Authenticated Localhost API"| AGENT
+    AGENT --> ORCH
+
+    ORCH --> DQ
+    ORCH --> ADAPT
+    ORCH --> EVAL
+    ORCH --> ROB
+    ORCH --> DRIFT
+    ORCH --> XAI
+    ORCH --> BENCH
+    ORCH --> AI_REC
+    ORCH --> AI_OPT
+
+    ORCH -.-> SEC
+    ORCH --> REP
+    ORCH --> STORE
+```
+
+---
+
+## 2. Three Product Interfaces
+
+### 2.1 CLI (`metriva.cli`)
+- **Audience**: ML engineers, DevOps pipelines, and developers auditing saved model artifacts (`*.joblib`, `*.onnx`, `*.pt`, etc.) without editing training code.
+- **Role**: Parses CLI flags and configuration files, resolves local paths, invokes Core Engine jobs, and renders terminal summaries or exports reports.
+- **Constraint**: Contains zero ML evaluation or optimization business logic.
+
+### 2.2 Python SDK (`metriva.sdk`)
+- **Audience**: Data scientists and ML developers integrating MetrivaAI directly inside Python training scripts, notebooks, and automated test suites.
+- **Role**: Accepts in-memory model objects or artifact paths alongside in-memory DataFrames/arrays or dataset files, validates inputs into Core Engine request schemas, and returns strongly typed result objects.
+- **Constraint**: Shares the exact same Core Engine pipelines, metrics, and report schemas as the CLI and Web Platform.
+
+### 2.3 Web Platform (`web/frontend/` & `web/backend/`)
+- **Audience**: Developers and teams who want an interactive browser workspace to inspect audit reports, compare runs, browse AI diagnostics, and manage optimization experiments.
+- **Role**:
+  - `web/frontend/`: Interactive dashboard for selecting/uploading models and datasets, visualizing metrics/drift/explainability charts, reviewing AI recommendations, and managing experiment runs.
+  - `web/backend/`: Coordinates UI sessions, workspace metadata, and job state, delegating compute execution to the user's **MetrivaAI Local Agent** rather than forcing proprietary models onto remote cloud servers.
+
+---
+
+## 3. Shared Core Engine (`metriva.core`)
+
+The Core Engine is the single source of truth for MetrivaAI execution:
+
+- **Canonical Contracts & Schemas**: Defines typed job requests, dataset descriptors, metric result structures, diagnostic findings, and optimization candidate records.
+- **Pipeline Orchestrator**: Executes deterministic, configurable audit and experiment pipelines (e.g., data validation -> baseline evaluation -> robustness/drift/explainability -> AI diagnosis -> controlled optimization).
+- **Custom Exception Hierarchy & Structured Logging**: Ensures failures (bad schemas, incompatible adapters, blocked unsafe artifacts, resource timeouts) surface consistently across CLI exit codes, Python exceptions, and Web/Agent status events.
+
+See [ADR-001: Shared Core Engine](decisions/ADR-001-shared-core-engine.md) for the rationale behind this design.
+
+---
+
+## 4. Model Adapter Layer (`metriva.adapters`)
+
+Machine learning frameworks vary widely in serialization formats, input tensor expectations, and prediction APIs. The Adapter layer isolates framework specifics behind a unified internal contract:
+
+- **Unified Adapter Interface**: Standardizes capability discovery (`predict`, `predict_proba`, feature metadata, input/output shapes, framework version) and lifecycle management (load, validate, infer, unload).
+- **Optional Framework Dependencies**: Each framework adapter (`scikit-learn`, `PyTorch`, `TensorFlow`, `XGBoost`, `LightGBM`, `ONNX`) lives behind optional extras so the base MetrivaAI installation remains lightweight.
+- **Safe Loading Hooks**: Integrates with `metriva.security` before loading serialized files to enforce format allowlists, checksum verification, and isolation policies.
+
+---
+
+## 5. Evaluation & Testing Modules
+
+Each analytical capability is isolated into a focused package so modules remain small, testable, and free of circular dependencies:
+
+| Module | Responsibility |
+| --- | --- |
+| `metriva.data_quality` | Schema verification, missingness analysis, duplicate detection, class imbalance checks, outlier flags, and data-leakage heuristics. |
+| `metriva.evaluation` | Task-aware metrics (classification, regression, ranking), probability calibration, confusion matrices, and subgroup/slice performance breakdowns. |
+| `metriva.robustness` | Noise injection, feature perturbation sensitivity, missing-feature degradation, and boundary stress tests. |
+| `metriva.drift` | Covariate, label, and prediction distribution shift checks comparing reference baselines against target datasets. |
+| `metriva.explainability` | Global and local feature attribution, permutation importance, and error-slice explanations. |
+| `metriva.benchmarking` | Side-by-side baseline vs. candidate comparison across quality metrics, inference latency, memory footprint, and regression gates. |
+
+---
+
+## 6. AI Engines (`metriva.ai`)
+
+MetrivaAI separates AI assistance into two distinct, accountable components:
+
+### 6.1 AI Recommendation Engine
+- Consumes structured evidence produced by `evaluation`, `data_quality`, `robustness`, `drift`, `explainability`, and `benchmarking`.
+- Diagnoses concrete failure modes (e.g., severe minority-class recall drop, uncalibrated probabilities, high sensitivity to feature noise, suspected target leakage, covariate shift on top features).
+- Produces prioritized, traceable recommendations linked to the underlying observed metrics and slices.
+
+### 6.2 AI Optimization Engine
+- Translates selected recommendations into **controlled experiments** (e.g., threshold calibration, feature preprocessing adjustments, hyperparameter search spaces, sample reweighting, or regularization sweeps).
+- Trains/evaluates candidate variants under strict holdout/cross-validation discipline and compares every candidate against the baseline via `metriva.benchmarking`.
+- **No Guaranteed Accuracy Promises**: Optimization outcomes depend on data signal, model family, and constraints. MetrivaAI never promises guaranteed accuracy gains; if no candidate improves upon baseline criteria without violating constraints, it explicitly reports that the baseline remains preferred.
+
+---
+
+## 7. Reporting, Storage, Security & Local Agent
+
+### 7.1 Reporting (`metriva.reporting`)
+- Converts Core Engine results into deterministic, versioned artifacts:
+  - Machine-readable JSON audit bundles
+  - Human-readable Markdown and HTML summary reports
+  - Side-by-side candidate comparison tables
+
+### 7.2 Local Storage (`metriva.storage`)
+- Stores run histories, configuration snapshots, metric payloads, report artifacts, and candidate checkpoints locally (e.g., `.metriva/` workspace directory or user-configured local path).
+- Tracks provenance (dataset hash, model hash, seed, package versions) for reproducibility.
+
+### 7.3 Security (`metriva.security`)
+- Enforces path traversal protection, untrusted deserialization policies (e.g., pickle warnings/restrictions vs. safer formats like ONNX/safetensors), subprocess/container isolation hooks, and secret redaction in logs/reports.
+- See [docs/security.md](security.md) for full threat modeling.
+
+### 7.4 MetrivaAI Local Agent (`metriva.local_agent`)
+- A lightweight local daemon/service running on the developer's machine (`127.0.0.1`).
+- Allows the browser-based Web Platform to run jobs **locally** on user hardware without uploading raw datasets or proprietary weights to external compute clusters.
+- Enforces origin checks, short-lived pairing/session tokens, scoped workspace permissions, and job status streaming.
+
+---
+
+## 8. End-to-End Data Flow
+
+```mermaid
+sequenceDiagram
+    participant User as User (CLI / SDK / Web UI)
+    participant Entry as Interface Layer (CLI / SDK / Local Agent)
+    participant Core as Core Engine Orchestrator
+    participant Sec as Security & Adapter
+    participant Audit as Evaluation & Testing Modules
+    participant AI as AI Recommendation & Optimization
+    participant Store as Storage & Reporting
+
+    User->>Entry: Submit model, dataset, & audit config
+    Entry->>Core: Normalized JobRequest
+    Core->>Sec: Validate paths, policy, & load model via Adapter
+    Sec-->>Core: Validated ModelAdapter + DataContext
+    Core->>Audit: Run data_quality, evaluation, robustness, drift, explainability
+    Audit-->>Core: Structured AuditFindings
+    Core->>AI: Diagnose findings -> Recommendations
+    opt Controlled Optimization Requested
+        AI->>Audit: Execute & benchmark candidate experiments
+        Audit-->>AI: Candidate vs. Baseline BenchmarkResult
+    end
+    AI-->>Core: Prioritized Recommendations + Validated Candidates
+    Core->>Store: Persist run artifacts & generate reports
+    Store-->>Entry: Typed JobResult + Report Paths
+    Entry-->>User: Display summary / return SDK object / render Web dashboard
+```

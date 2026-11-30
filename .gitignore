@@ -221,3 +221,27 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Web frontend / Node.js
+node_modules/
+web/frontend/dist/
+web/frontend/build/
+web/frontend/.next/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# MetrivaAI local runtime state and model/data artifacts
+.metriva/
+*.pkl
+*.joblib
+*.onnx
+*.pt
+*.pth
+*.safetensors
+*.h5
+
+# OS generated files
+.DS_Store
+Thumbs.db
+
