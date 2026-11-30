@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 5 (`metriva.data_quality`)**:
+  - Added non-mutating `DataQualityEngine` and `audit_data_quality(...)` (also exposed via `metriva.sdk` and `metriva.audit_data_quality`) supporting Pandas DataFrames, NumPy 1D/2D arrays, and record mappings without requiring Pandas at runtime.
+  - Added dataset profiling (`profile_dataset`), missing value & whitespace/empty-string analysis (`analyze_missing_values`), duplicate row & duplicate column detection (`analyze_duplicates`), statistical outlier detection (`detect_outliers` for `iqr`, `z_score`, and MAD `modified_z_score`), and continuous-aware class imbalance analysis (`analyze_class_imbalance`).
+  - Added feature/target relationship analysis (`analyze_features` with Pearson, correlation ratio `eta`, and bias-corrected Cramér's V) and suspicious identifier detection.
+  - Added 5-part leakage detection (`detect_leakage`) covering target leakage, identifier/sequential leakage, train/test overlap leakage, temporal split leakage, and prediction-time/post-outcome metadata leakage while explicitly distinguishing confirmed evidence from suspicious patterns.
+  - Added transparent configurable `0-100` `DataQualityScore` (`compute_data_quality_score`) normalizing weights strictly across available checks, plus JSON-safe Pydantic v2 result models, Phase 5 unit/integration tests, and `docs/data-quality-and-leakage.md`.
 - **Phase 4 (`metriva.evaluation`)**:
   - Added `EvaluationEngine` orchestrator, `BaseTaskEvaluator`, `NormalizedPredictions`, and `prepare_evaluation_inputs` supporting NumPy, Pandas DataFrame/Series, and Python sequences without mutating inputs.
   - Added extensible `MetricRegistry` (`create_default_metric_registry`, `get_default_metric_registry`) with metadata, optimization directions, task compatibility, and duplicate guards.

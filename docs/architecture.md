@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 4 (Core Engine Contracts, Universal Model Adapter System & Universal ML Evaluation Engine Implemented). `metriva.core`, `metriva.adapters`, and `metriva.evaluation` are implemented; data quality, robustness, drift, explainability, benchmarking, hardened artifact loading, CLI commands, SDK `audit()`, AI engines, Local Agent, and Web services remain **planned** for future phases.
+> **Status:** Phase 5 (Core Engine Contracts, Universal Model Adapter System, Universal ML Evaluation Engine & Data Quality/Leakage Detection Engine Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, and `metriva.data_quality` are implemented; robustness, drift, explainability, benchmarking, hardened artifact loading, CLI commands, SDK `audit()`, AI engines, Local Agent, and Web services remain **planned** for future phases.
 
 ## 1. Architectural Overview
 
@@ -114,7 +114,7 @@ Each analytical capability is isolated into a focused package so modules remain 
 
 | Module | Responsibility |
 | --- | --- |
-| `metriva.data_quality` | Schema verification, missingness analysis, duplicate detection, class imbalance checks, outlier flags, and data-leakage heuristics. |
+| `metriva.data_quality` | **Implemented (Phase 5)** — `DataQualityEngine`, dataset profiling, missingness analysis, duplicate row/column detection, IQR/Z-score/MAD outlier detection, class imbalance checks, feature correlation/collinearity, 5-part data-leakage detection, and weighted `DataQualityScore`. See [Data Quality & Leakage Detection](data-quality-and-leakage.md). |
 | `metriva.evaluation` | **Implemented (Phase 4)** — `EvaluationEngine`, `MetricRegistry`, classification (binary/multiclass/multilabel + confusion matrix), regression, clustering, and probability/calibration (ECE, Brier, Log Loss) evaluation producing JSON-safe `EvaluationResult`. See [Evaluation Engine](evaluation-engine.md). |
 | `metriva.robustness` | Noise injection, feature perturbation sensitivity, missing-feature degradation, and boundary stress tests. |
 | `metriva.drift` | Covariate, label, and prediction distribution shift checks comparing reference baselines against target datasets. |

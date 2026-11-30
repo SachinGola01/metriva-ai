@@ -9,6 +9,7 @@ For detailed design references, see:
 - [Model Adapter Architecture](model-adapter-architecture.md)
 - [Custom Adapter Guide](custom-adapter-guide.md)
 - [Evaluation Engine](evaluation-engine.md)
+- [Data Quality & Leakage Detection](data-quality-and-leakage.md)
 
 ---
 
