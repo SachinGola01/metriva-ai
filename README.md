@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 5 (`0.1.0` Pre-Alpha):**
-> MetrivaAI has completed Phases 1–5: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine (`EvaluationEngine`, `MetricRegistry`, classification/regression/clustering metrics, confusion matrices, and probability calibration), and the Data Quality & Leakage Detection Engine (`DataQualityEngine`, dataset profiling, missingness, duplicates, outliers, imbalance, collinearity, 5 leakage checks, and configurable `DataQualityScore`). Robustness, drift, explainability, hardened artifact loading, CLI commands, Python SDK `audit()`, AI engines, Local Agent, and Web Platform features remain **planned**.
+> **Project Status — Phase 6 (`0.1.0` Pre-Alpha):**
+> MetrivaAI has completed Phases 1–6: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, the Data Quality & Leakage Detection Engine, and the Advanced Model Testing Engine (`RobustnessEngine`, `PerturbationAnalyzer`, `DriftDetectionEngine`, `ExplainabilityEngine`, and unified `AdvancedTestingEngine`). Hardened artifact loading, CLI commands, Python SDK `metriva.audit()`, AI engines, Local Agent, and Web Platform features remain **planned**.
 
 ---
 
@@ -44,9 +44,9 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 | **Security & Isolation** | Planned | Safe model deserialization, workspace path guards, and execution isolation |
 | **Evaluation** | **Implemented (Phase 4)** | `EvaluationEngine`, extensible `MetricRegistry`, classification (binary/multiclass/multilabel + confusion matrix), regression, clustering, and probability calibration (Brier, Log Loss, ECE) |
 | **Data Quality** | **Implemented (Phase 5)** | `DataQualityEngine`, dataset profiling, missingness, duplicate rows/columns, IQR/Z-score/MAD outliers, class imbalance, collinearity, 5 leakage checks (target, identifier, train/test, temporal, metadata), and weighted `DataQualityScore` |
-| **Robustness** | Planned | Perturbation testing, noise sensitivity, boundary stress tests, and invariance checks |
-| **Drift Detection** | Planned | Covariate, label, and prediction drift comparisons between reference and target datasets |
-| **Explainability** | Planned | Global and local feature attribution, permutation importance, and slice explanations |
+| **Robustness** | **Implemented (Phase 6)** | `RobustnessEngine`, `PerturbationAnalyzer`, noise/scaling/masking/missing/categorical/shift scenarios, metric degradation, prediction consistency, probability shift, and `0-100` robustness scoring |
+| **Drift Detection** | **Implemented (Phase 6)** | `DriftDetectionEngine` covering data, prediction, and concept drift with PSI, KS two-sample, Chi-square, Jensen-Shannon divergence, missingness drift, and BH/Bonferroni correction |
+| **Explainability** | **Implemented (Phase 6)** | `ExplainabilityEngine` providing permutation importance, perturbation sensitivity, model-native attributes, local baseline occlusion, capability reporting, and optional `[explainability]` SHAP integration |
 | **Benchmarking** | Planned | Baseline comparisons, latency/memory profiling, and candidate regression gates |
 | **AI Diagnosis & Optimization** | Planned | Structured weakness diagnosis, experiment planning, and controlled candidate validation |
 | **Reporting & Storage** | Planned | Reproducible JSON/HTML/Markdown audit reports and local experiment artifact tracking |
@@ -56,7 +56,7 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 
 ## Installation Status
 
-MetrivaAI is **under development (Phase 5: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`); heavy ML framework integrations stay optional (`[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[all]`).
+MetrivaAI is **under development (Phase 6: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`); heavy ML framework and optional explainability integrations stay optional (`[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[explainability]`, `[all]`).
 
 ```bash
 git clone https://github.com/SachinGola01/metriva-ai.git
@@ -82,6 +82,7 @@ See [docs/installation.md](docs/installation.md) for development setup details.
 - [Artifact Format Support](docs/artifact-format-support.md)
 - [Evaluation Engine](docs/evaluation-engine.md)
 - [Data Quality & Leakage Detection](docs/data-quality-and-leakage.md)
+- [Advanced Model Testing](docs/advanced-model-testing.md)
 - [Classification Metrics](docs/classification-metrics.md)
 - [Regression Metrics](docs/regression-metrics.md)
 - [Clustering Metrics](docs/clustering-metrics.md)

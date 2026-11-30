@@ -10,6 +10,7 @@ For detailed design references, see:
 - [Custom Adapter Guide](custom-adapter-guide.md)
 - [Evaluation Engine](evaluation-engine.md)
 - [Data Quality & Leakage Detection](data-quality-and-leakage.md)
+- [Advanced Model Testing](advanced-model-testing.md)
 
 ---
 

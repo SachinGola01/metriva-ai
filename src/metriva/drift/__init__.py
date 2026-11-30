@@ -1,5 +1,33 @@
-"""Data and prediction drift detection module for MetrivaAI (planned).
+"""Data, prediction, and concept drift detection engine for MetrivaAI."""
 
-Detects covariate, label, and output distribution shifts between baseline
-reference datasets and incoming evaluation datasets.
-"""
+from __future__ import annotations
+
+from metriva.drift.config import (
+    DriftConfig,
+    DriftThresholds,
+    MultipleComparisonMethod,
+)
+from metriva.drift.engine import DriftDetectionEngine
+from metriva.drift.exceptions import DriftDetectionError
+from metriva.drift.results import (
+    ConceptDriftReport,
+    DataDriftReport,
+    DriftResult,
+    DriftScoreBreakdown,
+    FeatureDriftResult,
+    PredictionDriftReport,
+)
+
+__all__ = [
+    "ConceptDriftReport",
+    "DataDriftReport",
+    "DriftConfig",
+    "DriftDetectionEngine",
+    "DriftDetectionError",
+    "DriftResult",
+    "DriftScoreBreakdown",
+    "DriftThresholds",
+    "FeatureDriftResult",
+    "MultipleComparisonMethod",
+    "PredictionDriftReport",
+]

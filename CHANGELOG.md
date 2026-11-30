@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 6 (`metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.advanced_testing`)**:
+  - Added non-mutating `PerturbationAnalyzer` and `RobustnessEngine` supporting numerical noise, small variations, feature masking, missing-value injection, scaling variations, categorical swaps, and distribution shifts with deterministic seeds, metric degradation respecting optimization direction, and weighted `0-100` `RobustnessScoreBreakdown`.
+  - Added `DriftDetectionEngine` (`metriva.drift`) covering covariate data drift, missingness drift, prediction/probability drift, and labeled concept drift using quantile/categorical PSI, two-sample KS, Chi-square, base-2 Jensen-Shannon divergence, and Benjamini-Hochberg / Bonferroni multiple-comparison adjustments.
+  - Added `ExplainabilityEngine` (`metriva.explainability`) supporting model-agnostic permutation importance and perturbation sensitivity, model-specific native attributes via adapters, approximate local baseline occlusion, capability-aware unsupported warnings, and optional non-mandatory `[explainability]` (`shap`) integration.
+  - Added unified `AdvancedTestingEngine` (`metriva.advanced_testing`) and top-level SDK entry points (`run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `run_advanced_testing`) in `metriva` and `metriva.sdk` with JSON-safe Pydantic v2 result contracts, tests, and `docs/advanced-model-testing.md`.
 - **Phase 5 (`metriva.data_quality`)**:
   - Added non-mutating `DataQualityEngine` and `audit_data_quality(...)` (also exposed via `metriva.sdk` and `metriva.audit_data_quality`) supporting Pandas DataFrames, NumPy 1D/2D arrays, and record mappings without requiring Pandas at runtime.
   - Added dataset profiling (`profile_dataset`), missing value & whitespace/empty-string analysis (`analyze_missing_values`), duplicate row & duplicate column detection (`analyze_duplicates`), statistical outlier detection (`detect_outliers` for `iqr`, `z_score`, and MAD `modified_z_score`), and continuous-aware class imbalance analysis (`analyze_class_imbalance`).

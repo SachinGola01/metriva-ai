@@ -1,5 +1,28 @@
-"""Explainability and interpretability module for MetrivaAI (planned).
+"""Model explainability engine (global, local, and capability-aware) for MetrivaAI."""
 
-Provides global and local feature attribution, permutation importance,
-and slice-level diagnostic explanations.
-"""
+from __future__ import annotations
+
+from metriva.explainability.config import ExplainabilityConfig, ExplainabilityMethod
+from metriva.explainability.engine import ExplainabilityEngine
+from metriva.explainability.exceptions import ExplainabilityError
+from metriva.explainability.results import (
+    ExplainabilityCapabilityReport,
+    ExplainabilityResult,
+    ExplanationOrigin,
+    FeatureImportanceEntry,
+    LocalExplanationResult,
+    LocalFeatureContribution,
+)
+
+__all__ = [
+    "ExplainabilityCapabilityReport",
+    "ExplainabilityConfig",
+    "ExplainabilityEngine",
+    "ExplainabilityError",
+    "ExplainabilityMethod",
+    "ExplainabilityResult",
+    "ExplanationOrigin",
+    "FeatureImportanceEntry",
+    "LocalExplanationResult",
+    "LocalFeatureContribution",
+]

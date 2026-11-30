@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 5 (Core Engine Contracts, Universal Model Adapter System, Universal ML Evaluation Engine & Data Quality/Leakage Detection Engine Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, and `metriva.data_quality` are implemented; robustness, drift, explainability, benchmarking, hardened artifact loading, CLI commands, SDK `audit()`, AI engines, Local Agent, and Web services remain **planned** for future phases.
+> **Status:** Phase 6 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, and Advanced Model Testing Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, and `metriva.advanced_testing` are implemented; benchmarking, hardened artifact loading, CLI commands, SDK `metriva.audit()`, AI engines, Local Agent, and Web services remain **planned** for future phases.
 
 ## 1. Architectural Overview
 
@@ -116,9 +116,9 @@ Each analytical capability is isolated into a focused package so modules remain 
 | --- | --- |
 | `metriva.data_quality` | **Implemented (Phase 5)** — `DataQualityEngine`, dataset profiling, missingness analysis, duplicate row/column detection, IQR/Z-score/MAD outlier detection, class imbalance checks, feature correlation/collinearity, 5-part data-leakage detection, and weighted `DataQualityScore`. See [Data Quality & Leakage Detection](data-quality-and-leakage.md). |
 | `metriva.evaluation` | **Implemented (Phase 4)** — `EvaluationEngine`, `MetricRegistry`, classification (binary/multiclass/multilabel + confusion matrix), regression, clustering, and probability/calibration (ECE, Brier, Log Loss) evaluation producing JSON-safe `EvaluationResult`. See [Evaluation Engine](evaluation-engine.md). |
-| `metriva.robustness` | Noise injection, feature perturbation sensitivity, missing-feature degradation, and boundary stress tests. |
-| `metriva.drift` | Covariate, label, and prediction distribution shift checks comparing reference baselines against target datasets. |
-| `metriva.explainability` | Global and local feature attribution, permutation importance, and error-slice explanations. |
+| `metriva.robustness` | **Implemented (Phase 6)** — `RobustnessEngine`, `PerturbationAnalyzer`, controlled numerical/categorical/missing/scaling/shift scenarios, prediction consistency, probability shift, and `0-100` robustness scoring. See [Advanced Model Testing](advanced-model-testing.md). |
+| `metriva.drift` | **Implemented (Phase 6)** — `DriftDetectionEngine` for data, prediction, and labeled concept drift using PSI, KS two-sample, Chi-square, Jensen-Shannon divergence, and multiple-comparison adjustment. See [Advanced Model Testing](advanced-model-testing.md). |
+| `metriva.explainability` | **Implemented (Phase 6)** — `ExplainabilityEngine` for permutation importance, perturbation sensitivity, model-native importance, local occlusion explanations, and optional SHAP. See [Advanced Model Testing](advanced-model-testing.md). |
 | `metriva.benchmarking` | Side-by-side baseline vs. candidate comparison across quality metrics, inference latency, memory footprint, and regression gates. |
 
 ---
