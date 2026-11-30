@@ -98,8 +98,8 @@ def _compute_missing_masks(
     treat_whitespace: bool,
 ) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_], npt.NDArray[np.bool_]]:
     n = len(arr)
-    nan_mask = np.zeros(n, dtype=bool)
-    empty_mask = np.zeros(n, dtype=bool)
+    nan_mask: npt.NDArray[np.bool_] = np.zeros(n, dtype=bool)
+    empty_mask: npt.NDArray[np.bool_] = np.zeros(n, dtype=bool)
 
     if n == 0:
         return nan_mask, empty_mask, nan_mask.copy()

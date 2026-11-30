@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 
 import numpy as np
+import numpy.typing as npt
 
 from metriva.core.enums import RecommendationCategory, SeverityLevel
 from metriva.core.models import Recommendation
@@ -70,7 +71,7 @@ def _is_sequential_identifier(col: NormalizedColumn) -> bool:
     return is_monotonic and len(np.unique(vals)) == len(vals)
 
 
-def _parse_timestamps_to_epoch(col: NormalizedColumn) -> np.ndarray | None:
+def _parse_timestamps_to_epoch(col: NormalizedColumn) -> npt.NDArray[np.float64] | None:
     """Parse datetime/ISO/numeric timestamp column into float epoch seconds."""
     valid_mask = ~col.missing_mask
     if int(np.sum(valid_mask)) == 0:
@@ -115,7 +116,7 @@ def _parse_timestamps_to_epoch(col: NormalizedColumn) -> np.ndarray | None:
 def _subset_split_masks(
     dataset: NormalizedDataset,
     config: DataQualityConfig,
-) -> tuple[np.ndarray, np.ndarray] | None:
+) -> tuple[npt.NDArray[np.bool_], npt.NDArray[np.bool_]] | None:
     if config.split_column is None:
         return None
     split_col = dataset.column_map.get(config.split_column)
