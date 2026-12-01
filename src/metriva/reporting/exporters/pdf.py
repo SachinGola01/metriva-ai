@@ -304,6 +304,32 @@ def render_pdf_bytes(
         story.append(platypus.Spacer(1, 8))
 
     # Audit Limitations
+    if built.deployment.get("readiness_status") is not None:
+        dep = built.deployment
+        story.append(platypus.Paragraph("Deployment Readiness Assessment", h2))
+        dep_sc = dep.get("readiness_score")
+        dep_sc_str = f"{dep_sc:.1f}/100" if isinstance(dep_sc, (int, float)) else "INCONCLUSIVE"
+        dep_rows = [
+            ["Readiness Status", str(dep.get("readiness_status", "")).upper()],
+            ["Readiness Score", dep_sc_str],
+            ["Diagnosis", str(dep.get("diagnosis_rationale", ""))],
+            [
+                "Batch Throughput",
+                f"{dep.get('batch_throughput_samples_per_sec')} samples/sec",
+            ],
+        ]
+        dtbl = platypus.Table(dep_rows, colWidths=[165, 345])
+        dtbl.setStyle(
+            platypus.TableStyle(
+                [
+                    ("BACKGROUND", (0, 0), (0, -1), colors.HexColor("#f1f5f9")),
+                    ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                    ("FONTSIZE", (0, 0), (-1, -1), 9),
+                ]
+            )
+        )
+        story.extend([dtbl, platypus.Spacer(1, 8)])
+
     story.append(platypus.Paragraph("Audit Limitations & Missing Dimensions", h2))
     missing_inputs = built.limitations.get("missing_inputs") or {}
     if missing_inputs:

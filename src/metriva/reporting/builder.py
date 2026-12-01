@@ -19,6 +19,7 @@ from metriva.comparison.results import ModelComparisonResult
 from metriva.core.enums import SeverityLevel, TaskType
 from metriva.core.exceptions import ReportingError
 from metriva.data_quality.results import DataQualityResult
+from metriva.deployment.results import DeploymentAssessmentResult
 from metriva.drift.results import DriftResult
 from metriva.evaluation.results import EvaluationResult
 from metriva.explainability.results import ExplainabilityResult
@@ -680,7 +681,77 @@ def _build_advisor_section(advisor: AdvisorResult) -> dict[str, Any]:
     }
 
 
-def _build_deployment_section(bundle: AuditBundle) -> dict[str, Any]:
+def _build_deployment_section(
+    bundle: AuditBundle,
+    *,
+    deployment_assessment: DeploymentAssessmentResult | None = None,
+) -> dict[str, Any]:
+    if deployment_assessment is not None:
+        dep_res = deployment_assessment
+        ss = dep_res.latency.single_sample
+        bs = dep_res.latency.batch
+        res = dep_res.resources
+        return {
+            "available": True,
+            "source": "phase_13_deployment_assessment",
+            "model_name": dep_res.model_name,
+            "framework": dep_res.framework,
+            "readiness_score": dep_res.readiness_score,
+            "readiness_status": dep_res.readiness_status.value,
+            "score_coverage": dep_res.score_coverage,
+            "evaluated_dimension_count": dep_res.evaluated_dimension_count,
+            "total_dimension_count": dep_res.total_dimension_count,
+            "diagnosis_rationale": dep_res.diagnosis_rationale,
+            "batch_size": bs.sample_count if bs is not None else 0,
+            "dataset_sample_count": (
+                dep_res.throughput.batch_sample_count
+                or dep_res.throughput.single_sample_count
+                or 0
+            ),
+            "single_sample_latency": ss.model_dump(mode="json") if ss else None,
+            "batch_latency": bs.model_dump(mode="json") if bs else None,
+            "cold_start_ms": dep_res.latency.cold_start_ms,
+            "single_throughput_samples_per_sec": dep_res.throughput.single_samples_per_sec,
+            "batch_throughput_samples_per_sec": dep_res.throughput.batch_samples_per_sec,
+            "batch_sweep": dep_res.batch_sweep.model_dump(mode="json"),
+            "concurrency": dep_res.concurrency.model_dump(mode="json"),
+            "artifact": dep_res.artifact.model_dump(mode="json"),
+            "compatibility": dep_res.environment.model_dump(mode="json"),
+            "constraint_results": [
+                c.model_dump(mode="json") for c in dep_res.constraint_results
+            ],
+            "soft_preference_results": [
+                c.model_dump(mode="json") for c in dep_res.soft_preference_results
+            ],
+            "dimension_scores": {
+                k: v.model_dump(mode="json") for k, v in dep_res.dimension_scores.items()
+            },
+            "bottleneck_findings": [
+                b.model_dump(mode="json") for b in dep_res.bottleneck_findings
+            ],
+            "recommendations": [
+                r.model_dump(mode="json") for r in dep_res.recommendations
+            ],
+            "resources": {
+                "process_rss_mb": res.memory.peak_rss_mb or res.memory.rss_after_mb,
+                "rss_delta_mb": res.memory.rss_delta_mb,
+                "tracemalloc_peak_kb": res.memory.tracemalloc_peak_kb,
+                "memory_measurement_method": res.memory.measurement_method,
+                "cpu_utilization_pct": res.cpu.cpu_utilization_pct,
+                "cpu_count": res.cpu.cpu_count,
+                "gpu_available": res.gpu.gpu_available,
+                "gpu_used_by_model": res.gpu.gpu_used_by_model,
+                "gpu_measured": res.gpu.gpu_measured,
+                "gpu_device_name": res.gpu.device_name,
+                "artifact_size_mb": dep_res.artifact.size_mb,
+            },
+            "environment": dep_res.environment.environment.model_dump(mode="json"),
+            "limitations": list(dep_res.latency.limitations)
+            + list(res.memory.limitations)
+            + list(res.gpu.limitations),
+            "warnings": list(dep_res.warnings),
+        }
+
     bench = bundle.benchmark
     if bench is None or not bench.executed:
         return {
@@ -689,7 +760,7 @@ def _build_deployment_section(bundle: AuditBundle) -> dict[str, Any]:
         }
     ss = bench.single_sample_latency
     bs = bench.batch_latency
-    res = bench.resources
+    bench_res = bench.resources
     return {
         "available": True,
         "model_name": bench.model_name,
@@ -700,7 +771,7 @@ def _build_deployment_section(bundle: AuditBundle) -> dict[str, Any]:
         "batch_latency": bs.model_dump(mode="json") if bs else None,
         "single_throughput_samples_per_sec": bench.single_throughput_samples_per_sec,
         "batch_throughput_samples_per_sec": bench.batch_throughput_samples_per_sec,
-        "resources": res.model_dump(mode="json"),
+        "resources": bench_res.model_dump(mode="json"),
         "environment": bench.environment.model_dump(mode="json"),
         "limitations": list(bench.limitations),
         "warnings": list(bench.warnings),
@@ -1317,6 +1388,71 @@ def _build_audit_charts(
             )
         )
 
+    # 13b. Phase 13 Batch Sweep & Deployment Readiness Dimensions (when supplied)
+    sweep_blk = deploy.get("batch_sweep") or {}
+    sweep_entries = [
+        e
+        for e in (sweep_blk.get("entries") or [])
+        if isinstance(e, dict)
+        and e.get("succeeded")
+        and _is_finite_number(e.get("samples_per_sec"))
+    ]
+    if sweep_entries:
+        charts.append(
+            ChartSpec(
+                chart_id="batch_sweep_throughput",
+                chart_type="line",
+                title="Batch Size Scaling — Throughput (samples/s)",
+                section_id="deployment",
+                x_label="Batch Size",
+                y_label="Throughput (samples/s)",
+                min_value=0.0,
+                labels=[str(e["effective_batch_size"]) for e in sweep_entries],
+                series=[
+                    {
+                        "name": "Samples/sec",
+                        "values": [float(e["samples_per_sec"]) for e in sweep_entries],
+                    }
+                ],
+                legend=[
+                    f"Optimal batch size: {sweep_blk.get('optimal_throughput_batch_size')}"
+                ],
+                explanation="Measured inference throughput scaling across tested batch sizes.",
+            )
+        )
+
+    dep_dims = deploy.get("dimension_scores") or {}
+    avail_dep_dims = [
+        (k, d)
+        for k, d in dep_dims.items()
+        if isinstance(d, dict) and d.get("available") and _is_finite_number(d.get("score"))
+    ]
+    if avail_dep_dims:
+        charts.append(
+            ChartSpec(
+                chart_id="deployment_readiness_dimensions",
+                chart_type="bar",
+                title="Deployment Readiness Dimension Scores (0-100)",
+                section_id="deployment",
+                x_label="Readiness Dimension",
+                y_label="Score (0-100)",
+                min_value=0.0,
+                max_value=100.0,
+                labels=[k.replace("_", " ").title() for k, _ in avail_dep_dims],
+                series=[
+                    {
+                        "name": "Readiness Dimension Score",
+                        "values": [float(d["score"]) for _, d in avail_dep_dims],
+                    }
+                ],
+                legend=["Normalized operational readiness sub-scores"],
+                explanation=(
+                    f"Overall Readiness Score: {deploy.get('readiness_score')} "
+                    f"({deploy.get('readiness_status')})."
+                ),
+            )
+        )
+
     # 14. Recommendation Priority Distribution
     prio_counts: Counter[str] = Counter(r.priority.value for r in advisor.recommendations)
     if advisor.recommendations:
@@ -1414,6 +1550,7 @@ class ReportBuilder:
         drift: DriftResult | None = None,
         explainability: ExplainabilityResult | None = None,
         benchmark: Any = None,
+        deployment: DeploymentAssessmentResult | None = None,
         advisor: AdvisorResult | None = None,
         health: ModelHealthResult | None = None,
         config: ReportConfig | None = None,
@@ -1434,14 +1571,30 @@ class ReportBuilder:
             else getattr(payload, "generalization", None)
         )
         pre_bench = benchmark if benchmark is not None else getattr(payload, "benchmark", None)
+        pre_dep: DeploymentAssessmentResult | None = (
+            deployment
+            if deployment is not None
+            else getattr(payload, "deployment_assessment", None)
+        )
         pre_adv: AdvisorResult | None = advisor or getattr(payload, "advisor", None)
         pre_health: ModelHealthResult | None = health or getattr(payload, "health", None)
 
-        if isinstance(payload, AdvisorResult) and pre_adv is None:
-            pre_adv = payload
+        if isinstance(payload, DeploymentAssessmentResult) and pre_dep is None:
+            pre_dep = payload
             payload_arg: Any = None
+        elif isinstance(payload, AdvisorResult) and pre_adv is None:
+            pre_adv = payload
+            payload_arg = None
         elif isinstance(payload, ModelHealthResult) and pre_health is None:
             pre_health = payload
+            payload_arg = None
+        elif (
+            isinstance(payload, dict)
+            and "readiness_status" in payload
+            and "dimension_scores" in payload
+            and "batch_sweep" in payload
+        ):
+            pre_dep = DeploymentAssessmentResult.model_validate(payload)
             payload_arg = None
         elif (
             isinstance(payload, dict)
@@ -1476,39 +1629,81 @@ class ReportBuilder:
                 benchmark=pre_bench,
             )
         except Exception:
-            if isinstance(payload_arg, dict):
+            if pre_dep is not None and payload_arg is None:
+                bundle = AuditBundle(
+                    model_name=pre_dep.model_name,
+                    analyzed_sources=["deployment_assessment"],
+                )
+            elif isinstance(payload_arg, dict):
                 return self._build_partial_dict_report(payload_arg, config=cfg)
-            raise
+            else:
+                raise
 
         # Resolve precomputed advisor/health or run fast rule-based synthesis on existing inputs
-        resolved_advisor = pre_adv or self.advisor_engine.advise(
-            report=payload_arg,
-            evaluation=bundle.evaluation,
-            data_quality=bundle.data_quality,
-            generalization=bundle.generalization,
-            robustness=bundle.robustness,
-            perturbation=bundle.perturbation,
-            drift=bundle.drift,
-            explainability=bundle.explainability,
-            benchmark=bundle.benchmark,
-            advanced_testing=bundle.advanced_testing,
-        )
-        resolved_health = pre_health or self.health_engine.calculate(
-            report=payload_arg,
-            evaluation=bundle.evaluation,
-            data_quality=bundle.data_quality,
-            generalization=bundle.generalization,
-            robustness=bundle.robustness,
-            perturbation=bundle.perturbation,
-            drift=bundle.drift,
-            explainability=bundle.explainability,
-            benchmark=bundle.benchmark,
-            advanced_testing=bundle.advanced_testing,
-            advisor_result=resolved_advisor,
-        )
+        if (
+            pre_adv is None
+            and pre_dep is not None
+            and bundle.analyzed_sources == ["deployment_assessment"]
+        ):
+            resolved_advisor = AdvisorResult(
+                analyzed_sources=["deployment_assessment"],
+                model_name=pre_dep.model_name,
+                warnings=list(pre_dep.warnings),
+                generated_at=pre_dep.assessed_at,
+            )
+        else:
+            resolved_advisor = pre_adv or self.advisor_engine.advise(
+                report=payload_arg,
+                evaluation=bundle.evaluation,
+                data_quality=bundle.data_quality,
+                generalization=bundle.generalization,
+                robustness=bundle.robustness,
+                perturbation=bundle.perturbation,
+                drift=bundle.drift,
+                explainability=bundle.explainability,
+                benchmark=bundle.benchmark,
+                advanced_testing=bundle.advanced_testing,
+            )
+
+        if (
+            pre_health is None
+            and pre_dep is not None
+            and bundle.analyzed_sources == ["deployment_assessment"]
+        ):
+            resolved_health = self.health_engine.calculate(
+                advisor_result=resolved_advisor,
+            )
+        else:
+            resolved_health = pre_health or self.health_engine.calculate(
+                report=payload_arg,
+                evaluation=bundle.evaluation,
+                data_quality=bundle.data_quality,
+                generalization=bundle.generalization,
+                robustness=bundle.robustness,
+                perturbation=bundle.perturbation,
+                drift=bundle.drift,
+                explainability=bundle.explainability,
+                benchmark=bundle.benchmark,
+                advanced_testing=bundle.advanced_testing,
+                advisor_result=resolved_advisor,
+            )
 
         meta_scalars = _extract_meta_scalars(payload, bundle)
+        if pre_dep is not None and meta_scalars["framework"] == "unknown":
+            meta_scalars["framework"] = pre_dep.framework
+        if pre_dep is not None and isinstance(payload, DeploymentAssessmentResult):
+            meta_scalars["audit_id"] = pre_dep.audit_id
+            meta_scalars["audit_timestamp"] = pre_dep.assessed_at
         readiness, plain_summary = _derive_readiness(resolved_health, resolved_advisor)
+        if pre_dep is not None:
+            dep_sc = (
+                f"{pre_dep.readiness_score:.1f}/100"
+                if pre_dep.readiness_score is not None
+                else "INCONCLUSIVE"
+            )
+            readiness = f"{pre_dep.readiness_status.value.upper()} ({dep_sc})"
+            if bundle.analyzed_sources == ["deployment_assessment"]:
+                plain_summary = pre_dep.diagnosis_rationale
         crit_cnt = sum(1 for i in resolved_advisor.issues if i.severity == SeverityLevel.CRITICAL)
         high_cnt = sum(1 for i in resolved_advisor.issues if i.severity == SeverityLevel.HIGH)
 
@@ -1544,7 +1739,7 @@ class ReportBuilder:
         drift_sec = _build_drift_section(bundle.drift)
         xai_sec = _build_explainability_section(bundle.explainability)
         adv_sec = _build_advisor_section(resolved_advisor)
-        dep_sec = _build_deployment_section(bundle)
+        dep_sec = _build_deployment_section(bundle, deployment_assessment=pre_dep)
         lim_sec = _build_limitations_section(
             bundle,
             resolved_advisor,

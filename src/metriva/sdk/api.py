@@ -17,7 +17,7 @@ from metriva.ai import (
     ModelHealthResult,
     RecommendationPriority,
 )
-from metriva.benchmarking import BenchmarkConfig
+from metriva.benchmarking import BenchmarkConfig, ModelBenchmarkResult
 from metriva.comparison import (
     BusinessConstraints,
     ComparisonConfig,
@@ -29,6 +29,12 @@ from metriva.core.config import MetrivaConfig
 from metriva.core.enums import FrameworkType, TaskType
 from metriva.core.models import DatasetMetadata, EvaluationConfig, ModelMetadata
 from metriva.data_quality import DataQualityConfig, DataQualityResult
+from metriva.deployment import (
+    DeploymentAssessmentResult,
+    DeploymentConfig,
+    DeploymentConstraints,
+    SoftDeploymentPreferences,
+)
 from metriva.drift import DriftConfig, DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityConfig, ExplainabilityResult
@@ -711,8 +717,57 @@ def compare_report_history(
         )
 
 
+def assess_deployment(
+    model: Any,
+    X: Any = None,
+    *,
+    config: DeploymentConfig | None = None,
+    constraints: DeploymentConstraints | None = None,
+    soft_preferences: SoftDeploymentPreferences | None = None,
+    batch_sizes: Sequence[int] | None = None,
+    profile_gpu: bool | None = None,
+    enable_concurrency: bool | None = None,
+    num_workers: int | None = None,
+    num_requests: int | None = None,
+    allow_unsafe_concurrency: bool | None = None,
+    benchmark_result: ModelBenchmarkResult | None = None,
+    artifact_path: str | Path | None = None,
+    model_name: str | None = None,
+    model_load_time_ms: float | None = None,
+    training_time_seconds: float | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    model_ref: str | Path | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> DeploymentAssessmentResult:
+    """Assess production deployment readiness, latency, throughput, and constraints."""
+    with _client_from_args(sdk_config) as client:
+        return client.assess_deployment(
+            model,
+            X,
+            config=config,
+            constraints=constraints,
+            soft_preferences=soft_preferences,
+            batch_sizes=batch_sizes,
+            profile_gpu=profile_gpu,
+            enable_concurrency=enable_concurrency,
+            num_workers=num_workers,
+            num_requests=num_requests,
+            allow_unsafe_concurrency=allow_unsafe_concurrency,
+            benchmark_result=benchmark_result,
+            artifact_path=artifact_path,
+            model_name=model_name,
+            model_load_time_ms=model_load_time_ms,
+            training_time_seconds=training_time_seconds,
+            framework=framework,
+            adapter_name=adapter_name,
+            model_ref=model_ref,
+        )
+
+
 __all__ = [
     "analyze_generalization",
+    "assess_deployment",
     "audit_data_quality",
     "audit_model",
     "build_report",

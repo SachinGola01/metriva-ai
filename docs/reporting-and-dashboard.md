@@ -172,5 +172,6 @@ metriva report history --compare <baseline_id> --with <current_id>
 ## 10. Optional Dependencies & Known Limitations
 
 - **Optional Dependency:** PDF rendering requires `reportlab>=4.0` (`pip install "metriva-ai[reporting]"` or `"metriva-ai[pdf]"`). Base `metriva-ai` installations still run HTML, JSON, CSV, Human, Interactive Dashboard, and Audit History out of the box.
+- **Phase 13 Deployment Readiness Integration:** `ReportingEngine` accepts `DeploymentAssessmentResult` directly (`result.show()`, `result.export(...)`) or attached to `ModelAuditReport.deployment_assessment`, enriching Section J (`Deployment Performance`) with readiness status, 7-dimension readiness breakdown, batch scaling throughput curves, concurrency checks, and constraint PASS/FAIL/INCONCLUSIVE counts without re-running benchmarks or conflating `readiness_score` with Phase 11 `ModelHealthResult.overall_score`.
 - **Partial JSON Payloads:** Passing minimal custom metric dictionaries (without full Phase 4–11 metadata) omits unmeasured health dimensions honestly as `INCONCLUSIVE` / unavailable rather than guessing.
 - **Interactive Web Platform & Remote Collaboration:** Multi-user web UI sessions (`web/`) and Local Agent execution remain planned beyond Phase 12.

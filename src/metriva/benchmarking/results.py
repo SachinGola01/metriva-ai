@@ -27,8 +27,13 @@ class LatencyStats(MetrivaDomainModel):
     std_ms: float = Field(ge=0.0)
     min_ms: float = Field(ge=0.0)
     max_ms: float = Field(ge=0.0)
+    p50_ms: float | None = Field(default=None, ge=0.0)
+    p90_ms: float | None = Field(default=None, ge=0.0)
     p95_ms: float | None = Field(default=None, ge=0.0)
     p99_ms: float | None = Field(default=None, ge=0.0)
+    cold_start_ms: float | None = Field(default=None, ge=0.0)
+    elapsed_total_ms: float | None = Field(default=None, ge=0.0)
+    predictions_per_sec: float | None = Field(default=None, ge=0.0)
     throughput_samples_per_sec: float = Field(ge=0.0)
 
     @field_validator(
@@ -43,7 +48,15 @@ class LatencyStats(MetrivaDomainModel):
     def _check_required_finite(cls, value: float) -> float:
         return validate_finite_float(value, "latency_stat")
 
-    @field_validator("p95_ms", "p99_ms")
+    @field_validator(
+        "p50_ms",
+        "p90_ms",
+        "p95_ms",
+        "p99_ms",
+        "cold_start_ms",
+        "elapsed_total_ms",
+        "predictions_per_sec",
+    )
     @classmethod
     def _check_opt_finite(cls, value: float | None) -> float | None:
         return _opt_finite(value, "latency_percentile")

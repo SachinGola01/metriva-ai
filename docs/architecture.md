@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 12 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, Advanced Model Testing, Python SDK, Production CLI, Overfitting/Underfitting Detection, Automatic Model Comparison, AI Improvement Advisor / Model Health Score & Interactive Reporting / Dashboards / Audit History Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.generalization`, `metriva.benchmarking`, `metriva.comparison`, `metriva.ai` (advisor & health), `metriva.advanced_testing`, `metriva.sdk`, `metriva.reporting`, and `metriva.cli` are implemented; AI optimization runner, hardened security sandbox, Local Agent, and Web services remain **planned** for future phases.
+> **Status:** Phase 13 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, Advanced Model Testing, Python SDK, Production CLI, Overfitting/Underfitting Detection, Automatic Model Comparison, AI Improvement Advisor / Model Health Score, Interactive Reporting / Dashboards / Audit History & Deployment Readiness Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.generalization`, `metriva.benchmarking`, `metriva.comparison`, `metriva.deployment`, `metriva.ai` (advisor & health), `metriva.advanced_testing`, `metriva.sdk`, `metriva.reporting`, and `metriva.cli` are implemented; AI optimization runner, hardened security sandbox, Local Agent, and Web services remain **planned** for future phases.
 
 ## 1. Architectural Overview
 
@@ -120,7 +120,8 @@ Each analytical capability is isolated into a focused package so modules remain 
 | `metriva.drift` | **Implemented (Phase 6)** — `DriftDetectionEngine` for data, prediction, and labeled concept drift using PSI, KS two-sample, Chi-square, Jensen-Shannon divergence, and multiple-comparison adjustment. See [Advanced Model Testing](advanced-model-testing.md). |
 | `metriva.explainability` | **Implemented (Phase 6)** — `ExplainabilityEngine` for permutation importance, perturbation sensitivity, model-native importance, local occlusion explanations, and optional SHAP. See [Advanced Model Testing](advanced-model-testing.md). |
 | `metriva.generalization` | **Implemented (Phase 9)** — `GeneralizationEngine` detecting overfitting, underfitting, good generalization, high variance, generalization gaps, learning curves, candidate causes, and recommendations. See [Overfitting & Underfitting Detection](generalization-analysis.md). |
-| `metriva.benchmarking` | Side-by-side baseline vs. candidate comparison across quality metrics, inference latency, memory footprint, and regression gates. |
+| `metriva.benchmarking` | **Implemented (Phase 10 & 13)** — Core warm-up separated single/batch latency (`mean`, `median`, `std`, `min`, `max`, `p50`, `p90`, `p95`, `p99`, `cold_start_ms`), throughput, environment snapshots, and process memory/GPU telemetry. |
+| `metriva.deployment` | **Implemented (Phase 13)** — `DeploymentReadinessEngine` extending `BenchmarkEngine` with multi-batch sweep scaling, CPU/RSS/tracemalloc/GPU profiling, opt-in bounded concurrency testing, safe non-deserializing artifact inspection, offline environment compatibility, hard/soft deployment constraints, 7-dimension `readiness_score`, bottleneck detection, and operational recommendations. See [Deployment Readiness](deployment-readiness.md). |
 
 ---
 

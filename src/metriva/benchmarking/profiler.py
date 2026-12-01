@@ -76,17 +76,26 @@ def time_predict_iterations(
     sample_count: int,
     warmup_iterations: int,
     measured_iterations: int,
+    measure_cold_start: bool = False,
 ) -> tuple[LatencyStats, list[str]]:
     """Measure predict() latency using monotonic perf_counter excluding warm-up passes."""
     limitations: list[str] = []
-    for _ in range(warmup_iterations):
-        _ = predict_fn(X_payload)
+    cold_start_ms: float | None = None
+    for idx in range(warmup_iterations):
+        if measure_cold_start and idx == 0:
+            t_cold = time.perf_counter()
+            _ = predict_fn(X_payload)
+            cold_start_ms = max(0.0, (time.perf_counter() - t_cold) * 1000.0)
+        else:
+            _ = predict_fn(X_payload)
 
     timings_ms: list[float] = []
-    for _ in range(measured_iterations):
+    for idx in range(measured_iterations):
         t0 = time.perf_counter()
         _ = predict_fn(X_payload)
         elapsed_ms = max(0.0, (time.perf_counter() - t0) * 1000.0)
+        if measure_cold_start and warmup_iterations == 0 and idx == 0:
+            cold_start_ms = elapsed_ms
         timings_ms.append(elapsed_ms)
 
     arr = np.asarray(timings_ms, dtype=float)
@@ -95,14 +104,18 @@ def time_predict_iterations(
     std_ms = float(np.std(arr))
     min_ms = float(np.min(arr))
     max_ms = float(np.max(arr))
+    elapsed_total_ms = float(np.sum(arr))
+    p50_ms = float(np.percentile(arr, 50))
 
+    p90_ms: float | None = None
     p95_ms: float | None = None
     p99_ms: float | None = None
     if measured_iterations >= 5:
+        p90_ms = float(np.percentile(arr, 90))
         p95_ms = float(np.percentile(arr, 95))
     else:
         limitations.append(
-            f"P95 latency omitted for {measured_iterations} iterations (requires >= 5)."
+            f"P90/P95 latency omitted for {measured_iterations} iterations (requires >= 5)."
         )
 
     if measured_iterations >= 20:
@@ -114,6 +127,7 @@ def time_predict_iterations(
 
     effective_mean_sec = max(mean_ms / 1000.0, 1e-9)
     throughput = float(sample_count / effective_mean_sec)
+    preds_per_sec = float(1.0 / effective_mean_sec)
 
     stats = LatencyStats(
         sample_count=sample_count,
@@ -124,14 +138,20 @@ def time_predict_iterations(
         std_ms=std_ms,
         min_ms=min_ms,
         max_ms=max_ms,
+        p50_ms=p50_ms,
+        p90_ms=p90_ms,
         p95_ms=p95_ms,
         p99_ms=p99_ms,
+        cold_start_ms=cold_start_ms,
+        elapsed_total_ms=elapsed_total_ms,
+        predictions_per_sec=preds_per_sec,
         throughput_samples_per_sec=throughput,
     )
     return stats, limitations
 
 
-def _measure_psutil_rss_mb() -> float | None:
+def measure_psutil_rss_mb() -> float | None:
+    """Measure current process RSS memory in MiB via optional `psutil`."""
     if importlib.util.find_spec("psutil") is None:
         return None
     try:
@@ -140,6 +160,10 @@ def _measure_psutil_rss_mb() -> float | None:
         return float(rss_bytes / (1024.0 * 1024.0))
     except Exception:
         return None
+
+
+def _measure_psutil_rss_mb() -> float | None:
+    return measure_psutil_rss_mb()
 
 
 def _measure_gpu_utilization(

@@ -26,6 +26,7 @@ from metriva.core.models import (
 )
 from metriva.core.validation import validate_finite_float, validate_timezone_aware
 from metriva.data_quality import DataQualityResult
+from metriva.deployment import DeploymentAssessmentResult
 from metriva.drift import DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityResult
@@ -58,6 +59,7 @@ class ModelAuditReport(MetrivaDomainModel):
     evaluation: EvaluationResult | None = None
     generalization: GeneralizationResult | None = None
     benchmark: ModelBenchmarkResult | None = None
+    deployment_assessment: DeploymentAssessmentResult | None = None
     advisor: AdvisorResult | None = None
     health: ModelHealthResult | None = None
     advanced_testing: AdvancedTestingResult | None = None
@@ -242,7 +244,7 @@ def summarize_result(result: Any) -> str:
             f"executed={result.executed} | batch_size={result.batch_size}"
         )
 
-    if isinstance(result, (AdvisorResult, ModelHealthResult)):
+    if isinstance(result, (AdvisorResult, DeploymentAssessmentResult, ModelHealthResult)):
         return result.summary()
 
     if isinstance(result, ModelAuditReport):

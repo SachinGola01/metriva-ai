@@ -13,6 +13,7 @@ from metriva.cli.commands import (
     compare_cmd,
     config_cmd,
     data_cmd,
+    deployment_cmd,
     doctor,
     health_cmd,
     model_cmd,
@@ -97,6 +98,7 @@ def main_callback(
 
 
 app.add_typer(model_cmd.model_app, name="model")
+app.add_typer(deployment_cmd.deployment_app, name="deployment")
 app.add_typer(compare_cmd.compare_app, name="compare")
 app.add_typer(advisor_cmd.advisor_app, name="advisor")
 app.add_typer(health_cmd.health_app, name="health")

@@ -33,6 +33,7 @@ from metriva.ai import (
 from metriva.benchmarking import (
     BenchmarkConfig,
     BenchmarkEngine,
+    ModelBenchmarkResult,
 )
 from metriva.comparison import (
     BusinessConstraints,
@@ -49,6 +50,14 @@ from metriva.core.logging import configure_logging
 from metriva.core.models import AuditResult, DatasetMetadata, EvaluationConfig, ModelMetadata
 from metriva.core.validation import normalize_task_type
 from metriva.data_quality import DataQualityConfig, DataQualityEngine, DataQualityResult
+from metriva.deployment import (
+    ConcurrencyConfig,
+    DeploymentAssessmentResult,
+    DeploymentConfig,
+    DeploymentConstraints,
+    DeploymentReadinessEngine,
+    SoftDeploymentPreferences,
+)
 from metriva.drift import DriftConfig, DriftDetectionEngine, DriftResult
 from metriva.evaluation import EvaluationEngine, EvaluationResult, MetricRegistry
 from metriva.explainability import ExplainabilityConfig, ExplainabilityEngine, ExplainabilityResult
@@ -187,6 +196,7 @@ class MetrivaClient:
             evaluation_engine=self.evaluation_engine
         )
         self.benchmark_engine: BenchmarkEngine = BenchmarkEngine()
+        self.deployment_engine: DeploymentReadinessEngine = DeploymentReadinessEngine()
         self.comparison_engine: ModelComparisonEngine = ModelComparisonEngine(
             adapter_registry=self.adapter_registry,
             evaluation_engine=self.evaluation_engine,
@@ -1226,6 +1236,77 @@ class MetrivaClient:
             baseline_id,
             current_id,
             history_dir=history_dir,
+        )
+
+    def assess_deployment(
+        self,
+        model: Any,
+        X: Any = None,
+        *,
+        config: DeploymentConfig | None = None,
+        constraints: DeploymentConstraints | None = None,
+        soft_preferences: SoftDeploymentPreferences | None = None,
+        batch_sizes: Sequence[int] | None = None,
+        profile_gpu: bool | None = None,
+        enable_concurrency: bool | None = None,
+        num_workers: int | None = None,
+        num_requests: int | None = None,
+        allow_unsafe_concurrency: bool | None = None,
+        benchmark_result: ModelBenchmarkResult | None = None,
+        artifact_path: str | Path | None = None,
+        model_name: str | None = None,
+        model_load_time_ms: float | None = None,
+        training_time_seconds: float | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+        model_ref: str | Path | None = None,
+    ) -> DeploymentAssessmentResult:
+        """Assess production deployment readiness, performance, resources, and constraints."""
+        self._ensure_open()
+        adapter = self.load_model(
+            model,
+            framework=framework,
+            adapter_name=adapter_name,
+            model_ref=model_ref,
+        )
+        base_cfg = config if config is not None else self.sdk_config.deployment
+        updates: dict[str, Any] = {}
+        if constraints is not None:
+            updates["constraints"] = constraints
+        if soft_preferences is not None:
+            updates["soft_preferences"] = soft_preferences
+        if batch_sizes is not None:
+            updates["batch_sizes"] = list(batch_sizes)
+        if profile_gpu is not None:
+            updates["profile_gpu"] = profile_gpu
+        if (
+            enable_concurrency is not None
+            or num_workers is not None
+            or num_requests is not None
+            or allow_unsafe_concurrency is not None
+        ):
+            conc: ConcurrencyConfig = base_cfg.concurrency
+            conc_updates: dict[str, Any] = {}
+            if enable_concurrency is not None:
+                conc_updates["enabled"] = enable_concurrency
+            if num_workers is not None:
+                conc_updates["num_workers"] = num_workers
+            if num_requests is not None:
+                conc_updates["num_requests"] = num_requests
+            if allow_unsafe_concurrency is not None:
+                conc_updates["allow_unsafe_concurrency"] = allow_unsafe_concurrency
+            updates["concurrency"] = conc.model_copy(update=conc_updates)
+
+        resolved_cfg = base_cfg.model_copy(update=updates) if updates else base_cfg
+        return self.deployment_engine.assess(
+            adapter,
+            X,
+            config=resolved_cfg,
+            model_name=model_name,
+            artifact_path=artifact_path,
+            benchmark_result=benchmark_result,
+            model_load_time_ms=model_load_time_ms,
+            training_time_seconds=training_time_seconds,
         )
 
 

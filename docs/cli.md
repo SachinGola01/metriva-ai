@@ -50,6 +50,7 @@ Global options sit before the command group:
 | `metriva model explain` | Generate permutation importance, prediction sensitivity, and local occlusion explanations |
 | `metriva model generalization` | Detect overfitting, underfitting, generalization gaps, and learning curves |
 | `metriva compare models` | Compare multiple models across quality, generalization, robustness, latency, and business constraints |
+| `metriva deployment assess` | Assess production deployment readiness, latency/throughput scaling, resource footprint, concurrency, and hard/soft constraints |
 | `metriva advisor generate` | Diagnose traceable issues, candidate root causes, and prioritized actions from a saved JSON report |
 | `metriva health calculate` | Calculate multi-dimensional 0-100 Model Health Score and coverage from a saved JSON report |
 | `metriva model test` | Execute unified `AdvancedTestingEngine` |
@@ -111,6 +112,10 @@ Global options sit before the command group:
    metriva report export --input reports/audit.json --format csv --table recommendations --output reports/recs.csv
    metriva report history --save-from reports/audit.json
    metriva report history --model random_forest
+   ```
+12. **Assess production deployment readiness with hard latency & size gates:**
+   ```bash
+   metriva deployment assess --model models/model.joblib --data data/test.csv --target target --trust-model --max-p95-latency-ms 40 --max-model-size-mb 50 --fail-on-not-ready
    ```
 9. **Initialize and validate a configuration file:**
    ```bash

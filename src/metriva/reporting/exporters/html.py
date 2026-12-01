@@ -514,6 +514,45 @@ def _render_audit_sections(
             ("Memory Measurement", mem_txt),
             ("Environment", env_txt),
         ]
+        if dep.get("readiness_status") is not None:
+            dep_sc = dep.get("readiness_score")
+            dep_cov = float(dep.get("score_coverage") or 0.0) * 100.0
+            sweep = dep.get("batch_sweep") or {}
+            conc = dep.get("concurrency") or {}
+            c_res = dep.get("constraint_results") or []
+            dep_rows.insert(
+                0,
+                (
+                    "Deployment Readiness Diagnosis",
+                    f"{str(dep.get('readiness_status')).upper()} | "
+                    f"Score={_fmt_num(dep_sc, 1)}/100 (coverage={dep_cov:.0f}%)",
+                ),
+            )
+            if sweep.get("optimal_throughput_batch_size") is not None:
+                dep_rows.append(
+                    (
+                        "Batch Scaling Optimal / Range",
+                        f"batch={sweep.get('optimal_throughput_batch_size')} | "
+                        f"range={sweep.get('recommended_batch_range')}",
+                    )
+                )
+            dep_rows.append(
+                (
+                    "Concurrency Check",
+                    f"{conc.get('strategy')} (executed={conc.get('executed')}, "
+                    f"error_rate={conc.get('error_rate')})",
+                )
+            )
+            if c_res:
+                p_cnt = sum(1 for c in c_res if c.get("status") == "pass")
+                f_cnt = sum(1 for c in c_res if c.get("status") == "fail")
+                i_cnt = sum(1 for c in c_res if c.get("status") == "inconclusive")
+                dep_rows.append(
+                    (
+                        "Hard Constraints",
+                        f"pass={p_cnt}, fail={f_cnt}, inconclusive={i_cnt}",
+                    )
+                )
         dep_inner = _kv_table(dep_rows) + _section_charts_html(rep.visualizations, "deployment")
     else:
         dep_inner = f'<div class="unavail-box">{_esc(dep.get("reason"))}</div>'

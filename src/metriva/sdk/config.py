@@ -16,6 +16,7 @@ from metriva.core.config import MetrivaConfig, extract_explicit_config_overrides
 from metriva.core.config_loader import load_config
 from metriva.core.models import MetrivaDomainModel
 from metriva.data_quality import DataQualityConfig
+from metriva.deployment import DeploymentConfig
 from metriva.drift import DriftConfig
 from metriva.explainability import ExplainabilityConfig
 from metriva.generalization import GeneralizationConfig, LearningCurveConfig
@@ -34,6 +35,7 @@ class SDKConfig(MetrivaDomainModel):
     explainability: ExplainabilityConfig = Field(default_factory=ExplainabilityConfig)
     generalization: GeneralizationConfig = Field(default_factory=GeneralizationConfig)
     benchmark: BenchmarkConfig = Field(default_factory=BenchmarkConfig)
+    deployment: DeploymentConfig = Field(default_factory=DeploymentConfig)
     comparison: ComparisonConfig = Field(default_factory=ComparisonConfig)
     advisor: AdvisorConfig = Field(default_factory=AdvisorConfig)
     health: HealthScoreConfig = Field(default_factory=HealthScoreConfig)
@@ -81,6 +83,11 @@ def resolve_sdk_config(
                     if "advanced_testing" not in config.model_fields_set
                     else config.advanced_testing
                 ),
+                "deployment": (
+                    config.deployment.model_copy(update={"random_seed": seed})
+                    if "deployment" not in config.model_fields_set
+                    else config.deployment
+                ),
             }
         )
 
@@ -111,6 +118,7 @@ def resolve_sdk_config(
             learning_curve=LearningCurveConfig(random_seed=seed),
         ),
         benchmark=BenchmarkConfig(random_seed=seed),
+        deployment=DeploymentConfig(random_seed=seed),
         comparison=ComparisonConfig(random_seed=seed),
         advanced_testing=AdvancedTestingConfig(random_seed=seed),
     )

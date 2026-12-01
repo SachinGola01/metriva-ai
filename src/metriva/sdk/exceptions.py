@@ -24,6 +24,7 @@ from metriva.core.exceptions import (
     ValidationError,
 )
 from metriva.data_quality import DataQualityError, LeakageAnalysisError
+from metriva.deployment import DeploymentAssessmentError
 from metriva.drift import DriftDetectionError
 from metriva.explainability import ExplainabilityError
 from metriva.generalization import GeneralizationError
@@ -52,6 +53,7 @@ __all__ = [
     "ConfigurationError",
     "DataQualityError",
     "DatasetError",
+    "DeploymentAssessmentError",
     "DriftDetectionError",
     "EvaluationError",
     "ExplainabilityError",
