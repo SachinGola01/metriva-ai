@@ -49,6 +49,7 @@ Global options sit before the command group:
 | `metriva model drift` | Detect covariate, prediction, and labeled concept drift between reference & current splits |
 | `metriva model explain` | Generate permutation importance, prediction sensitivity, and local occlusion explanations |
 | `metriva model generalization` | Detect overfitting, underfitting, generalization gaps, and learning curves |
+| `metriva compare models` | Compare multiple models across quality, generalization, robustness, latency, and business constraints |
 | `metriva model test` | Execute unified `AdvancedTestingEngine` |
 | `metriva model audit` | Execute a full end-to-end model audit (`audit_model`) |
 | `metriva report export INPUT` | Export saved JSON payloads to `human`, strict `json`, or self-contained `html` |
@@ -89,6 +90,10 @@ Global options sit before the command group:
 8. **Analyze overfitting, underfitting & learning curves:**
    ```bash
    metriva model generalization --model models/classifier.joblib --train-data data/train.csv --test-data data/test.csv --target churn --metric accuracy --trust-model
+   ```
+9. **Compare multiple models across quality, latency, and constraints:**
+   ```bash
+   metriva compare models --model rf=models/rf.onnx --model lr=models/lr.onnx --test-data data/test.csv --target churn --min-recall 0.85 --format json
    ```
 9. **Export a saved JSON report to HTML:**
    ```bash

@@ -9,6 +9,8 @@ from typing import Any
 from pydantic import Field
 
 from metriva.advanced_testing import AdvancedTestingConfig
+from metriva.benchmarking import BenchmarkConfig
+from metriva.comparison import ComparisonConfig
 from metriva.core.config import MetrivaConfig, extract_explicit_config_overrides
 from metriva.core.config_loader import load_config
 from metriva.core.models import MetrivaDomainModel
@@ -29,6 +31,8 @@ class SDKConfig(MetrivaDomainModel):
     drift: DriftConfig = Field(default_factory=DriftConfig)
     explainability: ExplainabilityConfig = Field(default_factory=ExplainabilityConfig)
     generalization: GeneralizationConfig = Field(default_factory=GeneralizationConfig)
+    benchmark: BenchmarkConfig = Field(default_factory=BenchmarkConfig)
+    comparison: ComparisonConfig = Field(default_factory=ComparisonConfig)
     advanced_testing: AdvancedTestingConfig = Field(default_factory=AdvancedTestingConfig)
     json_indent: int | None = Field(default=2, ge=0, le=8)
     configure_sdk_logging: bool = True
@@ -101,6 +105,8 @@ def resolve_sdk_config(
             random_seed=seed,
             learning_curve=LearningCurveConfig(random_seed=seed),
         ),
+        benchmark=BenchmarkConfig(random_seed=seed),
+        comparison=ComparisonConfig(random_seed=seed),
         advanced_testing=AdvancedTestingConfig(random_seed=seed),
     )
 

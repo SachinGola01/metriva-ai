@@ -20,6 +20,18 @@ from metriva.advanced_testing import (
     AdvancedTestingEngine,
     AdvancedTestingResult,
 )
+from metriva.benchmarking import (
+    BenchmarkConfig,
+    BenchmarkEngine,
+)
+from metriva.comparison import (
+    BusinessConstraints,
+    ComparisonConfig,
+    ModelComparisonEngine,
+    ModelComparisonResult,
+    RankingWeights,
+    SoftPreferences,
+)
 from metriva.core.config import MetrivaConfig
 from metriva.core.enums import AuditStatus, DatasetFormat, FrameworkType, TaskType
 from metriva.core.exceptions import MetrivaError, ModelLoadError, SecurityError
@@ -153,6 +165,14 @@ class MetrivaClient:
         )
         self.generalization_engine: GeneralizationEngine = GeneralizationEngine(
             evaluation_engine=self.evaluation_engine
+        )
+        self.benchmark_engine: BenchmarkEngine = BenchmarkEngine()
+        self.comparison_engine: ModelComparisonEngine = ModelComparisonEngine(
+            adapter_registry=self.adapter_registry,
+            evaluation_engine=self.evaluation_engine,
+            generalization_engine=self.generalization_engine,
+            robustness_engine=self.robustness_engine,
+            benchmark_engine=self.benchmark_engine,
         )
         self.advanced_testing_engine: AdvancedTestingEngine = AdvancedTestingEngine(
             evaluation_engine=self.evaluation_engine,
@@ -615,6 +635,108 @@ class MetrivaClient:
             config=resolved_cfg,
             model_metadata=model_metadata,
             positive_label=positive_label,
+        )
+
+    def compare_models(
+        self,
+        models: Mapping[str, Any] | Sequence[Any],
+        X_test: Any,
+        y_test: Any = None,
+        *,
+        X_train: Any = None,
+        y_train: Any = None,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        additional_metrics: Sequence[str] | None = None,
+        positive_label: str | int | float | bool | None = None,
+        config: ComparisonConfig | None = None,
+        run_generalization: bool | None = None,
+        run_robustness: bool | None = None,
+        run_benchmark: bool | None = None,
+        ranking_weights: RankingWeights | Mapping[str, Any] | None = None,
+        constraints: BusinessConstraints | Mapping[str, Any] | None = None,
+        soft_preferences: SoftPreferences | Mapping[str, Any] | None = None,
+        benchmark_config: BenchmarkConfig | None = None,
+        generalization_config: GeneralizationConfig | None = None,
+        robustness_config: RobustnessConfig | None = None,
+        artifact_paths: Mapping[str, Path | str] | None = None,
+        training_times_seconds: Mapping[str, float] | None = None,
+        model_load_times_ms: Mapping[str, float] | None = None,
+        frameworks: Mapping[str, FrameworkType | str] | None = None,
+        random_seed: int | None = None,
+        fail_fast: bool | None = None,
+    ) -> ModelComparisonResult:
+        """Compare multiple ML models across metrics, generalization, robustness, and compute."""
+        self._ensure_open()
+
+        # Validate any filesystem model path candidates upfront so SecurityError cannot be bypassed.
+        if isinstance(models, Mapping):
+            for candidate in models.values():
+                if _is_artifact_path_candidate(candidate):
+                    self.load_model(candidate, validate=False)
+        elif isinstance(models, Sequence) and not isinstance(models, (str, bytes)):
+            for item in models:
+                candidate = item[1] if isinstance(item, tuple) and len(item) == 2 else item
+                if _is_artifact_path_candidate(candidate):
+                    self.load_model(candidate, validate=False)
+
+        base_cfg = config or self.sdk_config.comparison
+        updates: dict[str, Any] = {}
+        if task_type is not None:
+            updates["task_type"] = normalize_task_type(task_type)
+        if primary_metric is not None:
+            updates["primary_metric"] = primary_metric
+        if additional_metrics is not None:
+            updates["additional_metrics"] = list(additional_metrics)
+        if positive_label is not None:
+            updates["positive_label"] = positive_label
+        if run_generalization is not None:
+            updates["run_generalization"] = run_generalization
+        if run_robustness is not None:
+            updates["run_robustness"] = run_robustness
+        if run_benchmark is not None:
+            updates["run_benchmark"] = run_benchmark
+        if ranking_weights is not None:
+            updates["ranking_weights"] = (
+                ranking_weights
+                if isinstance(ranking_weights, RankingWeights)
+                else RankingWeights.model_validate(dict(ranking_weights))
+            )
+        if constraints is not None:
+            updates["constraints"] = (
+                constraints
+                if isinstance(constraints, BusinessConstraints)
+                else BusinessConstraints.model_validate(dict(constraints))
+            )
+        if soft_preferences is not None:
+            updates["soft_preferences"] = (
+                soft_preferences
+                if isinstance(soft_preferences, SoftPreferences)
+                else SoftPreferences.model_validate(dict(soft_preferences))
+            )
+        if benchmark_config is not None:
+            updates["benchmark"] = benchmark_config
+        if generalization_config is not None:
+            updates["generalization"] = generalization_config
+        if robustness_config is not None:
+            updates["robustness"] = robustness_config
+        if random_seed is not None:
+            updates["random_seed"] = random_seed
+        if fail_fast is not None:
+            updates["fail_fast"] = fail_fast
+
+        resolved_cfg = base_cfg.model_copy(update=updates) if updates else base_cfg
+        return self.comparison_engine.compare(
+            models,
+            X_test,
+            y_test=y_test,
+            X_train=X_train,
+            y_train=y_train,
+            config=resolved_cfg,
+            artifact_paths=artifact_paths,
+            training_times_seconds=training_times_seconds,
+            model_load_times_ms=model_load_times_ms,
+            frameworks=frameworks,
         )
 
     def audit_model(

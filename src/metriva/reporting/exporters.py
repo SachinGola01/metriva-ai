@@ -145,6 +145,32 @@ def _format_human_from_dict(data: dict[str, Any]) -> str:
             for rec in recs[:8]:
                 if isinstance(rec, dict):
                     lines.append(f"    - [{rec.get('priority')}] {rec.get('title')}")
+    elif "ranking" in data and "recommendation" in data and "metric_table" in data:
+        rec = data.get("recommendation") or {}
+        lines.append(f"MetrivaAI Model Comparison Report [{data.get('task_type')}]")
+        lines.append(
+            f"  Mode: {data.get('ranking_mode')} | Primary Metric: {data.get('primary_metric')}"
+        )
+        lines.append(
+            f"  Status: {rec.get('status')} | Winner: {rec.get('overall_winner') or 'none'}"
+        )
+        ranking = data.get("ranking") or []
+        if isinstance(ranking, list) and ranking:
+            lines.append("  Ranking:")
+            for item in ranking[:10]:
+                if isinstance(item, dict):
+                    elig = "eligible" if item.get("eligible") else "INELIGIBLE"
+                    score = item.get("overall_score")
+                    s_str = f"{score:.2f}" if isinstance(score, (int, float)) else "n/a"
+                    lines.append(
+                        f"    #{item.get('rank')} {item.get('model_name')} "
+                        f"({elig}): score={s_str}"
+                    )
+        tradeoffs = rec.get("tradeoffs") or []
+        if tradeoffs:
+            lines.append("  Trade-offs:")
+            for item in tradeoffs[:6]:
+                lines.append(f"    - {item}")
     elif "scores" in data and "audit_result" in data:
         lines.append("MetrivaAI Unified Model Audit Report")
         lines.append(f"  Status: {data.get('audit_result', {}).get('status')}")

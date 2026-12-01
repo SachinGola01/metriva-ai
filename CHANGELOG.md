@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 10 (`metriva.comparison`, `metriva.benchmarking`, SDK & CLI)**:
+  - Implemented `BenchmarkEngine` (`src/metriva/benchmarking/`) measuring warm-up separated single-sample and batch inference latency (`mean`, `median`, `std`, `min`, `max`, `P95`, `P99` when repetitions `>= 20`), throughput (`samples/sec`), hardware/software environment, disk artifact sizes, optional explicit training/load timings, and non-fabricated process memory/GPU telemetry with explicit limitations.
+  - Implemented `ModelComparisonEngine` (`src/metriva/comparison/`) orchestrating multi-model evaluation across classification, regression, and clustering with task-compatibility checks, per-model failure isolation, class-label positive alignment, and strict non-mutation of caller models and datasets.
+  - Added multi-dimensional min-max normalized `rank_models(...)` supporting `RankingWeights` (`quality=0.40`, `generalization=0.20`, `robustness=0.15`, `latency=0.15`, `resource=0.10`), configurable per-metric weights, dynamic re-normalization across available dimensions (`metric_only` fallback), and deterministic tie-breaking.
+  - Added `BusinessConstraints` (hard metric/latency/size/memory/robustness/overfitting gates and user-supplied `cost_matrix` / FP/FN costs), bounded `SoftPreferences`, and deterministic rule-based `WinnerRecommendation` (`recommended`, `no_eligible_winner`, `inconclusive`) with trade-off synthesis.
+  - Exposed `compare_models(...)` in `MetrivaClient` and top-level `metriva`, added `metriva compare models` CLI subcommand and human/JSON/HTML reporting support, added comprehensive unit/CLI tests (`tests/unit/test_model_comparison_engine.py`, `tests/cli/test_cli_compare.py`), and documented `docs/model-comparison.md`.
 - **Phase 9 (`metriva.generalization`, SDK & CLI)**:
   - Implemented `GeneralizationEngine` and modular pipeline (`src/metriva/generalization/`) for automated detection of `overfitting`, `underfitting`, `good_generalization`, `high_variance`, and `inconclusive` outcomes across classification and regression tasks.
   - Added direction-aware `compute_metric_gap` (`accuracy`, `precision`, `recall`, `f1`, `roc_auc`, `balanced_accuracy`, `mae`, `mse`, `rmse`, `r2`, `explained_variance`) with configurable per-metric `MetricGapThresholds` and strict reuse of Phase 4 `EvaluationEngine`.

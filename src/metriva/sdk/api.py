@@ -8,6 +8,14 @@ from typing import Any
 
 from metriva.adapters import ArtifactInspectionResult, BaseModelAdapter
 from metriva.advanced_testing import AdvancedTestingConfig, AdvancedTestingResult
+from metriva.benchmarking import BenchmarkConfig
+from metriva.comparison import (
+    BusinessConstraints,
+    ComparisonConfig,
+    ModelComparisonResult,
+    RankingWeights,
+    SoftPreferences,
+)
 from metriva.core.config import MetrivaConfig
 from metriva.core.enums import FrameworkType, TaskType
 from metriva.core.models import DatasetMetadata, EvaluationConfig, ModelMetadata
@@ -352,6 +360,66 @@ def analyze_generalization(
         )
 
 
+def compare_models(
+    models: Mapping[str, Any] | Sequence[Any],
+    X_test: Any,
+    y_test: Any = None,
+    *,
+    X_train: Any = None,
+    y_train: Any = None,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: Sequence[str] | None = None,
+    positive_label: str | int | float | bool | None = None,
+    config: ComparisonConfig | None = None,
+    run_generalization: bool | None = None,
+    run_robustness: bool | None = None,
+    run_benchmark: bool | None = None,
+    ranking_weights: RankingWeights | Mapping[str, Any] | None = None,
+    constraints: BusinessConstraints | Mapping[str, Any] | None = None,
+    soft_preferences: SoftPreferences | Mapping[str, Any] | None = None,
+    benchmark_config: BenchmarkConfig | None = None,
+    generalization_config: GeneralizationConfig | None = None,
+    robustness_config: RobustnessConfig | None = None,
+    artifact_paths: Mapping[str, Path | str] | None = None,
+    training_times_seconds: Mapping[str, float] | None = None,
+    model_load_times_ms: Mapping[str, float] | None = None,
+    frameworks: Mapping[str, FrameworkType | str] | None = None,
+    random_seed: int | None = None,
+    fail_fast: bool | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> ModelComparisonResult:
+    """Compare multiple ML models side-by-side locally via ModelComparisonEngine."""
+    with _client_from_args(sdk_config) as client:
+        return client.compare_models(
+            models,
+            X_test,
+            y_test=y_test,
+            X_train=X_train,
+            y_train=y_train,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            positive_label=positive_label,
+            config=config,
+            run_generalization=run_generalization,
+            run_robustness=run_robustness,
+            run_benchmark=run_benchmark,
+            ranking_weights=ranking_weights,
+            constraints=constraints,
+            soft_preferences=soft_preferences,
+            benchmark_config=benchmark_config,
+            generalization_config=generalization_config,
+            robustness_config=robustness_config,
+            artifact_paths=artifact_paths,
+            training_times_seconds=training_times_seconds,
+            model_load_times_ms=model_load_times_ms,
+            frameworks=frameworks,
+            random_seed=random_seed,
+            fail_fast=fail_fast,
+        )
+
+
 def audit_model(
     model: Any,
     X: Any,
@@ -412,6 +480,7 @@ __all__ = [
     "analyze_generalization",
     "audit_data_quality",
     "audit_model",
+    "compare_models",
     "detect_model_drift",
     "evaluate_model",
     "explain_model",

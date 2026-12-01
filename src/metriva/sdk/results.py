@@ -12,6 +12,8 @@ from metriva.advanced_testing import (
     AdvancedTestingResult,
     CheckStatus,
 )
+from metriva.benchmarking import ModelBenchmarkResult
+from metriva.comparison import ModelComparisonResult
 from metriva.core.models import (
     AuditResult,
     DatasetMetadata,
@@ -148,6 +150,15 @@ def summarize_result(result: Any) -> str:
 
     if isinstance(result, GeneralizationResult):
         return result.summary()
+
+    if isinstance(result, ModelComparisonResult):
+        return result.summary()
+
+    if isinstance(result, ModelBenchmarkResult):
+        return (
+            f"ModelBenchmarkResult | model={result.model_name} | "
+            f"executed={result.executed} | batch_size={result.batch_size}"
+        )
 
     if isinstance(result, ModelAuditReport):
         lines = [
