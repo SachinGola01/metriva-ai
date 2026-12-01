@@ -303,11 +303,23 @@ def test_learning_curves_determinism_high_variance_and_small_datasets() -> None:
     assert r1.learning_curve.gap_trend in {"widening", "narrowing", "stable"}
 
     # High variance threshold triggers HIGH_VARIANCE when variance std exceeds low cutoff
+    X_hv, y_hv = make_classification(
+        n_samples=160,
+        n_features=8,
+        n_informative=3,
+        n_redundant=2,
+        flip_y=0.20,
+        class_sep=0.75,
+        random_state=21,
+    )
+    _hx_tr, _hx_te, _hy_tr, _hy_te = train_test_split(
+        X_hv, y_hv, test_size=0.35, stratify=y_hv, random_state=21
+    )
     hv_cfg = GeneralizationConfig(
         primary_metric="accuracy",
         gap_threshold=0.90,
         relative_gap_threshold=0.95,
-        high_variance_std_threshold=0.001,
+        high_variance_std_threshold=0.005,
         random_seed=21,
         learning_curve=LearningCurveConfig(
             enabled=True,
@@ -317,11 +329,11 @@ def test_learning_curves_determinism_high_variance_and_small_datasets() -> None:
         ),
     )
     res_hv = metriva.analyze_generalization(
-        DecisionTreeClassifier(max_depth=4, random_state=21).fit(X_tr, y_tr),
-        X_tr,
-        y_tr,
-        X_te,
-        y_te,
+        DecisionTreeClassifier(max_depth=4, random_state=21).fit(_hx_tr, _hy_tr),
+        _hx_tr,
+        _hy_tr,
+        _hx_te,
+        _hy_te,
         config=hv_cfg,
     )
     assert res_hv.diagnosis == GeneralizationDiagnosis.HIGH_VARIANCE

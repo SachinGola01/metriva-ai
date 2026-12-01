@@ -162,7 +162,7 @@ def generate_learning_curves(
     unique_classes, class_counts = (
         np.unique(y_arr, return_counts=True) if is_classification else (np.array([]), np.array([]))
     )
-    min_class_count = int(class_counts.min()) if len(class_counts) > 0 else 0
+    min_class_count = int(np.min(class_counts)) if len(class_counts) > 0 else 0
     can_stratify = is_classification and config.stratify_classification and min_class_count >= 2
 
     points: list[LearningCurvePoint] = []

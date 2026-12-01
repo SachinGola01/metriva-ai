@@ -117,7 +117,7 @@ def _infer_task_type(
         if arr.ndim == 2 and arr.shape[1] > 1:
             return TaskType.MULTILABEL_CLASSIFICATION
         flat = arr.ravel()
-        if flat.dtype.kind in {"U", "S", "O", "b"}:
+        if flat.dtype.kind in {"U", "S", "O", "b", "T"}:
             n_unique = len({str(v) for v in flat})
             return (
                 TaskType.BINARY_CLASSIFICATION
