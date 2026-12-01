@@ -15,6 +15,7 @@ from metriva.data_quality import DataQualityConfig, DataQualityResult
 from metriva.drift import DriftConfig, DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityConfig, ExplainabilityResult
+from metriva.generalization import GeneralizationConfig, GeneralizationResult
 from metriva.robustness import (
     PerturbationAnalysisReport,
     PerturbationConfig,
@@ -311,6 +312,46 @@ def run_advanced_testing(
         )
 
 
+def analyze_generalization(
+    model: Any,
+    X_train: Any = None,
+    y_train: Any = None,
+    X_test: Any = None,
+    y_test: Any = None,
+    *,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: Sequence[str] | None = None,
+    config: GeneralizationConfig | None = None,
+    learning_curve: bool | None = None,
+    positive_label: str | int | float | bool | None = None,
+    random_seed: int | None = None,
+    model_metadata: ModelMetadata | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> GeneralizationResult:
+    """Detect overfitting, underfitting, generalization gap, and learning curves."""
+    with _client_from_args(sdk_config) as client:
+        return client.analyze_generalization(
+            model,
+            X_train=X_train,
+            y_train=y_train,
+            X_test=X_test,
+            y_test=y_test,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            config=config,
+            learning_curve=learning_curve,
+            positive_label=positive_label,
+            random_seed=random_seed,
+            model_metadata=model_metadata,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
 def audit_model(
     model: Any,
     X: Any,
@@ -368,6 +409,7 @@ def audit_model(
 
 
 __all__ = [
+    "analyze_generalization",
     "audit_data_quality",
     "audit_model",
     "detect_model_drift",

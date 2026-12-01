@@ -15,6 +15,11 @@ from metriva.core.enums import SeverityLevel
 from metriva.core.exceptions import DatasetError, ModelLoadError
 from metriva.drift import DriftConfig
 from metriva.explainability import ExplainabilityConfig
+from metriva.generalization import (
+    GeneralizationConfig,
+    GeneralizationDiagnosis,
+    LearningCurveConfig,
+)
 from metriva.robustness import (
     PerturbationConfig,
     PerturbationStrategy,
@@ -675,6 +680,155 @@ def model_audit(
             state=state,
             title="MetrivaAI Complete Model Audit Report",
             has_actionable_findings=severe,
+            fail_on_findings=fail_on_findings,
+        )
+    except Exception as exc:
+        handle_cli_exception(exc, fmt=fmt, state=state)
+
+
+@model_app.command("generalization")
+def model_generalization(
+    ctx: typer.Context,
+    model: Annotated[Path, typer.Option("--model", "-m", help="Path to saved model artifact.")],
+    train_data: Annotated[
+        Path | None, typer.Option("--train-data", help="Path to training dataset.")
+    ] = None,
+    test_data: Annotated[
+        Path | None, typer.Option("--test-data", help="Path to validation/test dataset.")
+    ] = None,
+    target: Annotated[
+        str | None, typer.Option("--target", "-t", help="Target column name.")
+    ] = None,
+    task_type: Annotated[
+        str | None, typer.Option("--task-type", help="Task type override.")
+    ] = None,
+    metric: Annotated[str | None, typer.Option("--metric", help="Primary metric ID.")] = None,
+    learning_curve: Annotated[
+        bool,
+        typer.Option(
+            "--learning-curve/--no-learning-curve",
+            help="Generate learning curves when estimator cloning/retraining is supported.",
+        ),
+    ] = True,
+    train_size: Annotated[
+        list[float] | None,
+        typer.Option(
+            "--train-size",
+            help="Fractional training subset size in (0, 1] (repeatable).",
+        ),
+    ] = None,
+    n_splits: Annotated[
+        int, typer.Option("--n-splits", help="Cross-validation/repeat splits for learning curves.")
+    ] = 3,
+    gap_threshold: Annotated[
+        float | None,
+        typer.Option("--gap-threshold", help="Override significant generalization gap threshold."),
+    ] = None,
+    sample_size: Annotated[
+        int | None, typer.Option("--sample-size", help="Optional deterministic sample limit.")
+    ] = None,
+    seed: Annotated[int | None, typer.Option("--seed", help="Random seed override.")] = None,
+    trust_model: Annotated[
+        bool, typer.Option("--trust-model", help="Allow trusted artifact load.")
+    ] = False,
+    format: Annotated[
+        str | None, typer.Option("--format", help="Output format: human|json|html.")
+    ] = None,
+    output: Annotated[
+        Path | None, typer.Option("--output", "-o", help="Optional output file path.")
+    ] = None,
+    overwrite: Annotated[
+        bool, typer.Option("--overwrite", help="Overwrite existing output file.")
+    ] = False,
+    fail_on_findings: Annotated[
+        bool,
+        typer.Option(
+            "--fail-on-findings",
+            help="Exit with code 5 when overfitting, underfitting, or high variance is detected.",
+        ),
+    ] = False,
+) -> None:
+    """Detect overfitting, underfitting, generalization gaps, and learning curves."""
+    state: CLIState = ctx.obj
+    fmt = resolve_format(format, state)
+    try:
+        effective_seed, overrides = _client_seed_overrides(state, seed)
+        tr_loaded = (
+            load_tabular_dataset(
+                train_data, target_column=target, sample_size=sample_size, seed=effective_seed
+            )
+            if train_data is not None
+            else None
+        )
+        te_loaded = (
+            load_tabular_dataset(
+                test_data, target_column=target, sample_size=sample_size, seed=effective_seed
+            )
+            if test_data is not None
+            else None
+        )
+        if tr_loaded is not None and te_loaded is not None and (
+            tr_loaded.feature_names != te_loaded.feature_names
+        ):
+            raise DatasetError(
+                "Training and validation/test datasets have mismatched feature columns.",
+                context={
+                    "train": list(tr_loaded.feature_names),
+                    "test": list(te_loaded.feature_names),
+                },
+            )
+
+        adapter = load_model_for_cli(model, trust_model=trust_model)
+        lc_cfg = LearningCurveConfig(
+            enabled=learning_curve,
+            train_sizes=train_size or [0.2, 0.4, 0.6, 0.8, 1.0],
+            n_splits=n_splits,
+            random_seed=effective_seed,
+        )
+        gen_cfg = GeneralizationConfig(
+            primary_metric=metric,
+            learning_curve=lc_cfg,
+            random_seed=effective_seed,
+            gap_threshold=gap_threshold,
+        )
+
+        with MetrivaClient(config_path=state.config_path, overrides=overrides) as client:
+            result = client.analyze_generalization(
+                adapter,
+                X_train=tr_loaded.X if tr_loaded is not None else None,
+                y_train=tr_loaded.y if tr_loaded is not None else None,
+                X_test=te_loaded.X if te_loaded is not None else None,
+                y_test=te_loaded.y if te_loaded is not None else None,
+                task_type=task_type,
+                primary_metric=metric,
+                config=gen_cfg,
+                learning_curve=learning_curve,
+                random_seed=effective_seed,
+            )
+
+        merged_warnings = [
+            *result.warnings,
+            *(tr_loaded.warnings if tr_loaded is not None else ()),
+            *(te_loaded.warnings if te_loaded is not None else ()),
+        ]
+        if merged_warnings != result.warnings:
+            result = result.model_copy(
+                update={"warnings": list(dict.fromkeys(merged_warnings))}
+            )
+
+        actionable = result.diagnosis in {
+            GeneralizationDiagnosis.OVERFITTING,
+            GeneralizationDiagnosis.UNDERFITTING,
+            GeneralizationDiagnosis.HIGH_VARIANCE,
+        }
+        emit_rendered_output(
+            result,
+            fmt=fmt,
+            output_path=output,
+            overwrite=overwrite,
+            state=state,
+            title="MetrivaAI Overfitting & Underfitting Detection Report",
+            has_actionable_findings=actionable,
             fail_on_findings=fail_on_findings,
         )
     except Exception as exc:

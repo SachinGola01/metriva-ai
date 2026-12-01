@@ -111,6 +111,40 @@ def _format_human_from_dict(data: dict[str, Any]) -> str:
         lines.append(f"  Prediction drifted: {data.get('prediction_drift', {}).get('drifted')}")
         suspected = data.get("concept_drift", {}).get("concept_drift_suspected")
         lines.append(f"  Concept drift suspected: {suspected}")
+    elif "diagnosis" in data and "generalization_gap" in data:
+        diag = str(data.get("diagnosis", "unknown")).upper()
+        gap_info = data.get("generalization_gap") or {}
+        lines.append("MetrivaAI Overfitting & Underfitting Report")
+        lines.append(
+            f"  Diagnosis: {diag} (severity={data.get('severity')}, "
+            f"confidence={data.get('diagnosis_confidence')})"
+        )
+        lines.append(
+            f"  Metric: {data.get('primary_metric')} | "
+            f"Train: {data.get('training_score')} | "
+            f"Validation: {data.get('validation_score')} | "
+            f"Gap: {gap_info.get('generalization_gap')}"
+        )
+        lc = data.get("learning_curve") or {}
+        if lc:
+            lines.append(
+                f"  Learning Curve: supported={lc.get('supported')}, "
+                f"executed={lc.get('executed')}, points={len(lc.get('points', []))}"
+            )
+        causes = data.get("possible_causes") or []
+        if causes:
+            lines.append(f"  Possible Causes ({len(causes)}):")
+            for cause in causes[:8]:
+                if isinstance(cause, dict):
+                    lines.append(
+                        f"    - [{cause.get('evidence_strength')}] {cause.get('title')}"
+                    )
+        recs = data.get("recommendations") or []
+        if recs:
+            lines.append(f"  Recommendations ({len(recs)}):")
+            for rec in recs[:8]:
+                if isinstance(rec, dict):
+                    lines.append(f"    - [{rec.get('priority')}] {rec.get('title')}")
     elif "scores" in data and "audit_result" in data:
         lines.append("MetrivaAI Unified Model Audit Report")
         lines.append(f"  Status: {data.get('audit_result', {}).get('status')}")

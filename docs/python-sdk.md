@@ -73,8 +73,8 @@ with MetrivaClient() as client:
 
 `src/metriva/sdk/` is intentionally structured into focused, non-circular modules:
 
-- `metriva.sdk.api`: Stateless functional entry points (`load_model`, `inspect_model_artifact`, `evaluate_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `run_advanced_testing`, `audit_model`).
-- `metriva.sdk.client`: `MetrivaClient` context manager holding reusable Core Engine instances (`EvaluationEngine`, `DataQualityEngine`, `RobustnessEngine`, `PerturbationAnalyzer`, `DriftDetectionEngine`, `ExplainabilityEngine`, `AdvancedTestingEngine`).
+- `metriva.sdk.api`: Stateless functional entry points (`load_model`, `inspect_model_artifact`, `evaluate_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `analyze_generalization`, `run_advanced_testing`, `audit_model`).
+- `metriva.sdk.client`: `MetrivaClient` context manager holding reusable Core Engine instances (`EvaluationEngine`, `DataQualityEngine`, `RobustnessEngine`, `PerturbationAnalyzer`, `DriftDetectionEngine`, `ExplainabilityEngine`, `GeneralizationEngine`, `AdvancedTestingEngine`).
 - `metriva.sdk.config`: `SDKConfig` and `resolve_sdk_config(...)` obeying Phase 2 `MetrivaConfig` 4-tier precedence.
 - `metriva.sdk.results`: `ModelAuditReport` contract and `summarize_result(...)`.
 - `metriva.sdk.serialization`: Strict JSON-safe `to_dict`, `to_json`, and `save_json` helpers (`allow_nan=False`).
@@ -136,7 +136,22 @@ Detects covariate data drift, prediction/probability drift, and labeled concept 
 
 Provides model-agnostic permutation importance and perturbation sensitivity, model-specific native attribute importance, approximate local baseline occlusion, capability provenance (`ExplanationOrigin`), and opt-in optional SHAP attribution (`[explainability]`).
 
-### 5.7 Unified Model Auditing (`audit_model`, `run_advanced_testing`)
+### 5.7 Overfitting & Underfitting Detection (`analyze_generalization`)
+
+Analyzes training vs. validation performance, direction-aware generalization gaps, deterministic learning curves for clonable scikit-learn estimators, evidence-linked causes, and improvement recommendations returning `GeneralizationResult`:
+
+```python
+result = client.analyze_generalization(
+    model=model,
+    X_train=X_train,
+    y_train=y_train,
+    X_test=X_test,
+    y_test=y_test,
+    primary_metric="accuracy",
+)
+```
+
+### 5.8 Unified Model Auditing (`audit_model`, `run_advanced_testing`)
 
 - `run_advanced_testing(...) -> AdvancedTestingResult`: Coordinates quality, baseline evaluation, robustness, perturbation, drift, and explainability.
 - `audit_model(...) -> ModelAuditReport`: Produces a unified report combining `AuditResult` (Phase 2 contract), `EvaluationResult`, `DataQualityResult`, and `AdvancedTestingResult` in one call.
@@ -175,7 +190,7 @@ All SDK errors inherit from `MetrivaError`:
 - `ModelError`, `ModelLoadError`, `UnsupportedModelError`, `AdapterError`, `AdapterDetectionError`, `MissingDependencyError`
 - `SecurityError` (refused unsafe binary deserialization / path guards)
 - `DatasetError`, `DataQualityError`, `LeakageAnalysisError`
-- `EvaluationError`, `RobustnessError`, `PerturbationError`, `DriftDetectionError`, `ExplainabilityError`, `AdvancedTestingError`
+- `EvaluationError`, `RobustnessError`, `PerturbationError`, `DriftDetectionError`, `ExplainabilityError`, `GeneralizationError`, `AdvancedTestingError`
 - `ReportingError`, `SerializationError`
 
 ---

@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 8 (`0.1.0` Pre-Alpha):**
-> MetrivaAI has completed Phases 1–8: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, the Production-Ready Python SDK (`import metriva`), and the **Production-Ready CLI (`metriva`)** (`model`, `data`, `report`, `config`, `doctor`, and reusable `metriva.reporting`). Benchmarking, hardened artifact loading, AI engines, Local Agent, and Web Platform features remain **planned**.
+> **Project Status — Phase 9 (`0.1.0` Pre-Alpha):**
+> MetrivaAI has completed Phases 1–9: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, the Production-Ready Python SDK (`import metriva`), the Production-Ready CLI (`metriva`), and the **Overfitting & Underfitting Detection Engine** (`metriva.generalization`). Benchmarking, hardened artifact loading, AI optimization/recommendation pipelines, Local Agent, and Web Platform features remain **planned**.
 
 ---
 
@@ -47,6 +47,7 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 | **Robustness** | **Implemented (Phase 6)** | `RobustnessEngine`, `PerturbationAnalyzer`, noise/scaling/masking/missing/categorical/shift scenarios, metric degradation, prediction consistency, probability shift, and `0-100` robustness scoring |
 | **Drift Detection** | **Implemented (Phase 6)** | `DriftDetectionEngine` covering data, prediction, and concept drift with PSI, KS two-sample, Chi-square, Jensen-Shannon divergence, missingness drift, and BH/Bonferroni correction |
 | **Explainability** | **Implemented (Phase 6)** | `ExplainabilityEngine` providing permutation importance, perturbation sensitivity, model-native attributes, local baseline occlusion, capability reporting, and optional `[explainability]` SHAP integration |
+| **Generalization Analysis** | **Implemented (Phase 9)** | `GeneralizationEngine` detecting overfitting, underfitting, good generalization, high variance, generalization gaps, deterministic learning curves, candidate causes, and recommendations |
 | **Benchmarking** | Planned | Baseline comparisons, latency/memory profiling, and candidate regression gates |
 | **AI Diagnosis & Optimization** | Planned | Structured weakness diagnosis, experiment planning, and controlled candidate validation |
 | **Reporting & Storage** | **Partial (Phase 8)** | Reusable `human`, strict `json`, and self-contained `html` report rendering & export with overwrite protection (`metriva.reporting`); local experiment storage planned |
@@ -84,6 +85,7 @@ See [docs/installation.md](docs/installation.md) and [docs/cli.md](docs/cli.md) 
 - [Evaluation Engine](docs/evaluation-engine.md)
 - [Data Quality & Leakage Detection](docs/data-quality-and-leakage.md)
 - [Advanced Model Testing](docs/advanced-model-testing.md)
+- [Overfitting & Underfitting Detection](docs/generalization-analysis.md)
 - [Python SDK Guide](docs/python-sdk.md)
 - [CLI Reference](docs/cli.md)
 - [Classification Metrics](docs/classification-metrics.md)

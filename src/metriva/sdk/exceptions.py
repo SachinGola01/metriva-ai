@@ -23,6 +23,7 @@ from metriva.core.exceptions import (
 from metriva.data_quality import DataQualityError, LeakageAnalysisError
 from metriva.drift import DriftDetectionError
 from metriva.explainability import ExplainabilityError
+from metriva.generalization import GeneralizationError
 from metriva.robustness import PerturbationError, RobustnessError
 
 
@@ -48,6 +49,7 @@ __all__ = [
     "DriftDetectionError",
     "EvaluationError",
     "ExplainabilityError",
+    "GeneralizationError",
     "LeakageAnalysisError",
     "MetrivaError",
     "MissingDependencyError",

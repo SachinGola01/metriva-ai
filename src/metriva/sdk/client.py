@@ -25,10 +25,16 @@ from metriva.core.enums import AuditStatus, DatasetFormat, FrameworkType, TaskTy
 from metriva.core.exceptions import MetrivaError, ModelLoadError, SecurityError
 from metriva.core.logging import configure_logging
 from metriva.core.models import AuditResult, DatasetMetadata, EvaluationConfig, ModelMetadata
+from metriva.core.validation import normalize_task_type
 from metriva.data_quality import DataQualityConfig, DataQualityEngine, DataQualityResult
 from metriva.drift import DriftConfig, DriftDetectionEngine, DriftResult
 from metriva.evaluation import EvaluationEngine, EvaluationResult, MetricRegistry
 from metriva.explainability import ExplainabilityConfig, ExplainabilityEngine, ExplainabilityResult
+from metriva.generalization import (
+    GeneralizationConfig,
+    GeneralizationEngine,
+    GeneralizationResult,
+)
 from metriva.robustness import (
     PerturbationAnalysisReport,
     PerturbationAnalyzer,
@@ -143,6 +149,9 @@ class MetrivaClient:
             evaluation_engine=self.evaluation_engine
         )
         self.explainability_engine: ExplainabilityEngine = ExplainabilityEngine(
+            evaluation_engine=self.evaluation_engine
+        )
+        self.generalization_engine: GeneralizationEngine = GeneralizationEngine(
             evaluation_engine=self.evaluation_engine
         )
         self.advanced_testing_engine: AdvancedTestingEngine = AdvancedTestingEngine(
@@ -554,6 +563,58 @@ class MetrivaClient:
             config=config or self.sdk_config.advanced_testing,
             dataset_metadata=dataset_metadata,
             reference_dataset_metadata=reference_dataset_metadata,
+        )
+
+    def analyze_generalization(
+        self,
+        model: Any,
+        X_train: Any = None,
+        y_train: Any = None,
+        X_test: Any = None,
+        y_test: Any = None,
+        *,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        additional_metrics: Sequence[str] | None = None,
+        config: GeneralizationConfig | None = None,
+        learning_curve: bool | None = None,
+        positive_label: str | int | float | bool | None = None,
+        random_seed: int | None = None,
+        model_metadata: ModelMetadata | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> GeneralizationResult:
+        """Analyze overfitting, underfitting, generalization gaps, and learning curves."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        base_cfg = config or self.sdk_config.generalization
+        updates: dict[str, Any] = {}
+        if task_type is not None:
+            updates["task_type"] = normalize_task_type(task_type)
+        if primary_metric is not None:
+            updates["primary_metric"] = primary_metric
+        if additional_metrics is not None:
+            updates["additional_metrics"] = list(additional_metrics)
+        if random_seed is not None:
+            updates["random_seed"] = random_seed
+        if learning_curve is not None or random_seed is not None:
+            lc_updates: dict[str, Any] = {}
+            if learning_curve is not None:
+                lc_updates["enabled"] = learning_curve
+            if random_seed is not None:
+                lc_updates["random_seed"] = random_seed
+            updates["learning_curve"] = base_cfg.learning_curve.model_copy(update=lc_updates)
+
+        resolved_cfg = base_cfg.model_copy(update=updates) if updates else base_cfg
+        return self.generalization_engine.analyze(
+            adapter,
+            X_train=X_train,
+            y_train=y_train,
+            X_test=X_test,
+            y_test=y_test,
+            config=resolved_cfg,
+            model_metadata=model_metadata,
+            positive_label=positive_label,
         )
 
     def audit_model(

@@ -26,6 +26,15 @@ from metriva.data_quality import DataQualityConfig, DataQualityEngine, DataQuali
 from metriva.drift import DriftConfig, DriftDetectionEngine, DriftResult
 from metriva.evaluation import EvaluationEngine, EvaluationResult
 from metriva.explainability import ExplainabilityConfig, ExplainabilityEngine, ExplainabilityResult
+from metriva.generalization import (
+    EvidenceStrength,
+    GeneralizationConfig,
+    GeneralizationDiagnosis,
+    GeneralizationEngine,
+    GeneralizationResult,
+    LearningCurveConfig,
+    MetricGapThresholds,
+)
 from metriva.robustness import (
     PerturbationAnalysisReport,
     PerturbationAnalyzer,
@@ -35,6 +44,7 @@ from metriva.robustness import (
     RobustnessResult,
 )
 from metriva.sdk.api import (
+    analyze_generalization,
     audit_data_quality,
     audit_model,
     detect_model_drift,
@@ -102,12 +112,20 @@ __all__ = [
     "EvaluationEngine",
     "EvaluationError",
     "EvaluationResult",
+    "EvidenceStrength",
     "ExplainabilityConfig",
     "ExplainabilityEngine",
     "ExplainabilityError",
     "ExplainabilityResult",
     "FrameworkType",
+    "GeneralizationConfig",
+    "GeneralizationDiagnosis",
+    "GeneralizationEngine",
+    "GeneralizationError",
+    "GeneralizationResult",
     "LeakageAnalysisError",
+    "LearningCurveConfig",
+    "MetricGapThresholds",
     "MetrivaClient",
     "MetrivaConfig",
     "MetrivaError",
@@ -133,6 +151,7 @@ __all__ = [
     "TaskType",
     "UnsupportedModelError",
     "ValidationError",
+    "analyze_generalization",
     "audit_data_quality",
     "audit_model",
     "detect_model_drift",

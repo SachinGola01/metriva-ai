@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 8 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, Advanced Model Testing, Python SDK & Production CLI Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.advanced_testing`, `metriva.sdk`, `metriva.reporting`, and `metriva.cli` are implemented; benchmarking, hardened artifact loading, AI engines, Local Agent, and Web services remain **planned** for future phases.
+> **Status:** Phase 9 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, Advanced Model Testing, Python SDK, Production CLI & Overfitting/Underfitting Detection Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.generalization`, `metriva.advanced_testing`, `metriva.sdk`, `metriva.reporting`, and `metriva.cli` are implemented; benchmarking, hardened artifact loading, AI engines, Local Agent, and Web services remain **planned** for future phases.
 
 ## 1. Architectural Overview
 
@@ -119,6 +119,7 @@ Each analytical capability is isolated into a focused package so modules remain 
 | `metriva.robustness` | **Implemented (Phase 6)** — `RobustnessEngine`, `PerturbationAnalyzer`, controlled numerical/categorical/missing/scaling/shift scenarios, prediction consistency, probability shift, and `0-100` robustness scoring. See [Advanced Model Testing](advanced-model-testing.md). |
 | `metriva.drift` | **Implemented (Phase 6)** — `DriftDetectionEngine` for data, prediction, and labeled concept drift using PSI, KS two-sample, Chi-square, Jensen-Shannon divergence, and multiple-comparison adjustment. See [Advanced Model Testing](advanced-model-testing.md). |
 | `metriva.explainability` | **Implemented (Phase 6)** — `ExplainabilityEngine` for permutation importance, perturbation sensitivity, model-native importance, local occlusion explanations, and optional SHAP. See [Advanced Model Testing](advanced-model-testing.md). |
+| `metriva.generalization` | **Implemented (Phase 9)** — `GeneralizationEngine` detecting overfitting, underfitting, good generalization, high variance, generalization gaps, learning curves, candidate causes, and recommendations. See [Overfitting & Underfitting Detection](generalization-analysis.md). |
 | `metriva.benchmarking` | Side-by-side baseline vs. candidate comparison across quality metrics, inference latency, memory footprint, and regression gates. |
 
 ---

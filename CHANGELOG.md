@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 9 (`metriva.generalization`, SDK & CLI)**:
+  - Implemented `GeneralizationEngine` and modular pipeline (`src/metriva/generalization/`) for automated detection of `overfitting`, `underfitting`, `good_generalization`, `high_variance`, and `inconclusive` outcomes across classification and regression tasks.
+  - Added direction-aware `compute_metric_gap` (`accuracy`, `precision`, `recall`, `f1`, `roc_auc`, `balanced_accuracy`, `mae`, `mse`, `rmse`, `r2`, `explained_variance`) with configurable per-metric `MetricGapThresholds` and strict reuse of Phase 4 `EvaluationEngine`.
+  - Added deterministic, leakage-free learning curve generation (`generate_learning_curves`) via safe `sklearn.base.clone` without mutating user estimators in place, with explicit capability reporting for non-clonable or inference-only formats.
+  - Added evidence-linked possible causes (`is_directly_measured` vs candidate explanations) and prioritized actionable `GeneralizationRecommendation` outputs.
+  - Exposed `analyze_generalization(...)` in `MetrivaClient` and top-level `metriva`, added `metriva model generalization` CLI command with reporting integration, added unit/CLI tests, and documented usage in `docs/generalization-analysis.md`.
 - **Phase 8 (`metriva.cli` & `metriva.reporting`)**:
   - Registered console script entry point `metriva = "metriva.cli.main:app"` in `pyproject.toml` with Python 3.10-compatible `typer` & `rich` dependencies.
   - Added modular CLI groups under `src/metriva/cli/` (`model`, `data`, `report`, `config`, `doctor`) delegating strictly to SDK and Core Engine services without duplicating analytical logic.

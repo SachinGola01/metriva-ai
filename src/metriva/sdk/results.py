@@ -25,6 +25,7 @@ from metriva.data_quality import DataQualityResult
 from metriva.drift import DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityResult
+from metriva.generalization import GeneralizationResult
 from metriva.robustness import (
     ModelTestFinding,
     PerturbationAnalysisReport,
@@ -144,6 +145,9 @@ def summarize_result(result: Any) -> str:
             f"drift_severity={result.scores.data_drift_severity_score} | "
             f"findings={len(result.findings)}"
         )
+
+    if isinstance(result, GeneralizationResult):
+        return result.summary()
 
     if isinstance(result, ModelAuditReport):
         lines = [

@@ -48,6 +48,7 @@ Global options sit before the command group:
 | `metriva model perturbation` | Measure prediction consistency, flips, and sensitivity under input perturbations |
 | `metriva model drift` | Detect covariate, prediction, and labeled concept drift between reference & current splits |
 | `metriva model explain` | Generate permutation importance, prediction sensitivity, and local occlusion explanations |
+| `metriva model generalization` | Detect overfitting, underfitting, generalization gaps, and learning curves |
 | `metriva model test` | Execute unified `AdvancedTestingEngine` |
 | `metriva model audit` | Execute a full end-to-end model audit (`audit_model`) |
 | `metriva report export INPUT` | Export saved JSON payloads to `human`, strict `json`, or self-contained `html` |
@@ -85,7 +86,11 @@ Global options sit before the command group:
    ```bash
    metriva model drift --reference data/train.csv --current data/prod.csv --model models/classifier.joblib --target churn --trust-model --format json
    ```
-8. **Export a saved JSON report to HTML:**
+8. **Analyze overfitting, underfitting & learning curves:**
+   ```bash
+   metriva model generalization --model models/classifier.joblib --train-data data/train.csv --test-data data/test.csv --target churn --metric accuracy --trust-model
+   ```
+9. **Export a saved JSON report to HTML:**
    ```bash
    metriva report export reports/data_audit.json --format html --output reports/data_audit.html
    ```

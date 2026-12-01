@@ -15,6 +15,7 @@ from metriva.core.models import MetrivaDomainModel
 from metriva.data_quality import DataQualityConfig
 from metriva.drift import DriftConfig
 from metriva.explainability import ExplainabilityConfig
+from metriva.generalization import GeneralizationConfig, LearningCurveConfig
 from metriva.robustness import PerturbationConfig, RobustnessConfig
 
 
@@ -27,6 +28,7 @@ class SDKConfig(MetrivaDomainModel):
     perturbation: PerturbationConfig = Field(default_factory=PerturbationConfig)
     drift: DriftConfig = Field(default_factory=DriftConfig)
     explainability: ExplainabilityConfig = Field(default_factory=ExplainabilityConfig)
+    generalization: GeneralizationConfig = Field(default_factory=GeneralizationConfig)
     advanced_testing: AdvancedTestingConfig = Field(default_factory=AdvancedTestingConfig)
     json_indent: int | None = Field(default=2, ge=0, le=8)
     configure_sdk_logging: bool = True
@@ -95,6 +97,10 @@ def resolve_sdk_config(
         perturbation=PerturbationConfig(random_seed=seed),
         drift=DriftConfig(random_seed=seed),
         explainability=ExplainabilityConfig(random_seed=seed),
+        generalization=GeneralizationConfig(
+            random_seed=seed,
+            learning_curve=LearningCurveConfig(random_seed=seed),
+        ),
         advanced_testing=AdvancedTestingConfig(random_seed=seed),
     )
 

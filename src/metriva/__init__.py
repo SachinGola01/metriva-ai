@@ -15,9 +15,14 @@ if TYPE_CHECKING:
     from metriva.core.exceptions import MetrivaError
     from metriva.core.models import EvaluationConfig
     from metriva.sdk import (
+        GeneralizationConfig,
+        GeneralizationDiagnosis,
+        GeneralizationResult,
+        LearningCurveConfig,
         MetrivaClient,
         ModelAuditReport,
         SDKConfig,
+        analyze_generalization,
         audit_data_quality,
         audit_model,
         detect_model_drift,
@@ -39,11 +44,16 @@ if TYPE_CHECKING:
 _LAZY_SDK_EXPORTS: frozenset[str] = frozenset(
     {
         "EvaluationConfig",
+        "GeneralizationConfig",
+        "GeneralizationDiagnosis",
+        "GeneralizationResult",
+        "LearningCurveConfig",
         "MetrivaClient",
         "MetrivaConfig",
         "MetrivaError",
         "ModelAuditReport",
         "SDKConfig",
+        "analyze_generalization",
         "audit_data_quality",
         "audit_model",
         "detect_model_drift",
@@ -75,6 +85,10 @@ def __getattr__(name: str) -> Any:
 
 __all__ = [
     "EvaluationConfig",
+    "GeneralizationConfig",
+    "GeneralizationDiagnosis",
+    "GeneralizationResult",
+    "LearningCurveConfig",
     "MetrivaClient",
     "MetrivaConfig",
     "MetrivaError",
@@ -82,6 +96,7 @@ __all__ = [
     "SDKConfig",
     "__version__",
     "__version_info__",
+    "analyze_generalization",
     "audit_data_quality",
     "audit_model",
     "detect_model_drift",
