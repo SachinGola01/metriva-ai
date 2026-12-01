@@ -193,7 +193,7 @@ def generate_learning_curves(
 
         if target_n >= n_train:
             # Fit clone on full training set, plus K-fold splits for validation stability estimate.
-            index_batches = [np.arange(n_train, dtype=int)]
+            index_batches: list[np.ndarray[Any, Any]] = [np.arange(n_train, dtype=int)]
             if n_train >= max(config.min_samples_per_subset, config.n_splits * 2):
                 split_cap = min_class_count if can_stratify else n_train
                 effective_splits = min(config.n_splits, split_cap)

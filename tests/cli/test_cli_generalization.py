@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import pickle
+import re
 from pathlib import Path
 
 import joblib
@@ -66,9 +67,10 @@ def test_cli_generalization_help_json_report_export_and_determinism(tmp_path: Pa
     """Verify `metriva model generalization` end-to-end JSON, HTML, determinism, and reporting."""
     help_res = RUNNER.invoke(app, ["model", "generalization", "--help"])
     assert help_res.exit_code == 0, help_res.output
-    assert "--train-data" in help_res.output
-    assert "--test-data" in help_res.output
-    assert "--trust-model" in help_res.output
+    clean_help = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", help_res.output)
+    assert "--train-data" in clean_help
+    assert "--test-data" in clean_help
+    assert "--trust-model" in clean_help
 
     train_csv, test_csv, overfit_path, _, _ = _write_split_csvs_and_models(tmp_path)
     out_json = tmp_path / "gen_report.json"
