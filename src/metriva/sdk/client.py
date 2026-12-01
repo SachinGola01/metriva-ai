@@ -20,6 +20,16 @@ from metriva.advanced_testing import (
     AdvancedTestingEngine,
     AdvancedTestingResult,
 )
+from metriva.ai import (
+    AdvisorConfig,
+    AdvisorResult,
+    HealthScoreConfig,
+    HealthWeights,
+    ImprovementAdvisorEngine,
+    ModelHealthEngine,
+    ModelHealthResult,
+    RecommendationPriority,
+)
 from metriva.benchmarking import (
     BenchmarkConfig,
     BenchmarkEngine,
@@ -173,6 +183,10 @@ class MetrivaClient:
             generalization_engine=self.generalization_engine,
             robustness_engine=self.robustness_engine,
             benchmark_engine=self.benchmark_engine,
+        )
+        self.advisor_engine: ImprovementAdvisorEngine = ImprovementAdvisorEngine()
+        self.health_engine: ModelHealthEngine = ModelHealthEngine(
+            advisor_engine=self.advisor_engine
         )
         self.advanced_testing_engine: AdvancedTestingEngine = AdvancedTestingEngine(
             evaluation_engine=self.evaluation_engine,
@@ -739,12 +753,109 @@ class MetrivaClient:
             frameworks=frameworks,
         )
 
+    def generate_recommendations(
+        self,
+        report: Any = None,
+        *,
+        evaluation: Any = None,
+        data_quality: Any = None,
+        generalization: Any = None,
+        robustness: Any = None,
+        perturbation: Any = None,
+        drift: Any = None,
+        explainability: Any = None,
+        benchmark: Any = None,
+        comparison: Any = None,
+        advanced_testing: Any = None,
+        config: AdvisorConfig | None = None,
+        min_priority: RecommendationPriority | str | None = None,
+        max_recommendations: int | None = None,
+        include_informational: bool | None = None,
+    ) -> AdvisorResult:
+        """Analyze audit results into traceable issues, root causes, and prioritized actions."""
+        self._ensure_open()
+        base_cfg = config or self.sdk_config.advisor
+        updates: dict[str, Any] = {}
+        if min_priority is not None:
+            updates["min_priority"] = (
+                min_priority
+                if isinstance(min_priority, RecommendationPriority)
+                else RecommendationPriority(str(min_priority).strip().lower())
+            )
+        if max_recommendations is not None:
+            updates["max_recommendations"] = max_recommendations
+        if include_informational is not None:
+            updates["include_informational"] = include_informational
+        resolved_cfg = base_cfg.model_copy(update=updates) if updates else base_cfg
+
+        return self.advisor_engine.advise(
+            report=report,
+            evaluation=evaluation,
+            data_quality=data_quality,
+            generalization=generalization,
+            robustness=robustness,
+            perturbation=perturbation,
+            drift=drift,
+            explainability=explainability,
+            benchmark=benchmark,
+            comparison=comparison,
+            advanced_testing=advanced_testing,
+            config=resolved_cfg,
+        )
+
+    def calculate_model_health(
+        self,
+        report: Any = None,
+        *,
+        evaluation: Any = None,
+        data_quality: Any = None,
+        generalization: Any = None,
+        robustness: Any = None,
+        perturbation: Any = None,
+        drift: Any = None,
+        explainability: Any = None,
+        benchmark: Any = None,
+        comparison: Any = None,
+        advanced_testing: Any = None,
+        advisor_result: AdvisorResult | None = None,
+        config: HealthScoreConfig | None = None,
+        weights: HealthWeights | Mapping[str, float] | None = None,
+    ) -> ModelHealthResult:
+        """Compute normalized 0-100 multi-dimensional Model Health Score with coverage."""
+        self._ensure_open()
+        base_cfg = config or self.sdk_config.health
+        if weights is not None:
+            resolved_weights = (
+                weights
+                if isinstance(weights, HealthWeights)
+                else HealthWeights.model_validate(dict(weights))
+            )
+            base_cfg = base_cfg.model_copy(update={"weights": resolved_weights})
+
+        return self.health_engine.calculate(
+            report=report,
+            evaluation=evaluation,
+            data_quality=data_quality,
+            generalization=generalization,
+            robustness=robustness,
+            perturbation=perturbation,
+            drift=drift,
+            explainability=explainability,
+            benchmark=benchmark,
+            comparison=comparison,
+            advanced_testing=advanced_testing,
+            advisor_result=advisor_result,
+            config=base_cfg,
+        )
+
     def audit_model(
         self,
         model: Any,
-        X: Any,
+        X: Any = None,
         y: Any = None,
         *,
+        X_test: Any = None,
+        y_test: Any = None,
         X_reference: Any = None,
         y_reference: Any = None,
         X_current: Any = None,
@@ -770,6 +881,10 @@ class MetrivaClient:
         self._ensure_open()
         started_at = datetime.now(timezone.utc)
         start_perf = time.perf_counter()
+        resolved_X = X if X is not None else X_test
+        resolved_y = y if y is not None else y_test
+        if resolved_X is None:
+            raise SDKError("audit_model requires either `X` or `X_test` dataset input.")
 
         try:
             adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
@@ -778,7 +893,7 @@ class MetrivaClient:
                 model_meta.input_features if model_meta.input_features else None
             )
             ds_meta = dataset_metadata or _infer_dataset_metadata(
-                X,
+                resolved_X,
                 feature_names=resolved_names,
                 target_column=(
                     evaluation_config.target_column if evaluation_config is not None else None
@@ -799,7 +914,7 @@ class MetrivaClient:
                 update={
                     "run_data_quality": include_data_quality,
                     "run_robustness": (
-                        include_robustness and (y is not None or y_current is not None)
+                        include_robustness and (resolved_y is not None or y_current is not None)
                     ),
                     "run_perturbation": include_perturbation,
                     "run_drift": include_drift and (X_current is not None),
@@ -809,8 +924,8 @@ class MetrivaClient:
 
             adv_res = self.advanced_testing_engine.run(
                 adapter,
-                X=X,
-                y=y,
+                X=resolved_X,
+                y=resolved_y,
                 X_reference=X_reference,
                 y_reference=y_reference,
                 X_current=X_current,
@@ -826,12 +941,12 @@ class MetrivaClient:
             if not include_evaluation:
                 eval_res = None
             elif eval_res is None and (
-                eval_cfg.task_type == TaskType.CLUSTERING or y is not None
+                eval_cfg.task_type == TaskType.CLUSTERING or resolved_y is not None
             ):
                 eval_res = self.evaluation_engine.evaluate(
                     adapter=adapter,
-                    X_test=X,
-                    y_test=y,
+                    X_test=resolved_X,
+                    y_test=resolved_y,
                     config=eval_cfg,
                     model_metadata=model_meta,
                     dataset_metadata=ds_meta,

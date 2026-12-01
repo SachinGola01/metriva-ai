@@ -8,6 +8,14 @@ from typing import Any
 
 from metriva.adapters import ArtifactInspectionResult, BaseModelAdapter
 from metriva.advanced_testing import AdvancedTestingConfig, AdvancedTestingResult
+from metriva.ai import (
+    AdvisorConfig,
+    AdvisorResult,
+    HealthScoreConfig,
+    HealthWeights,
+    ModelHealthResult,
+    RecommendationPriority,
+)
 from metriva.benchmarking import BenchmarkConfig
 from metriva.comparison import (
     BusinessConstraints,
@@ -420,11 +428,91 @@ def compare_models(
         )
 
 
+def generate_recommendations(
+    report: Any = None,
+    *,
+    evaluation: Any = None,
+    data_quality: Any = None,
+    generalization: Any = None,
+    robustness: Any = None,
+    perturbation: Any = None,
+    drift: Any = None,
+    explainability: Any = None,
+    benchmark: Any = None,
+    comparison: Any = None,
+    advanced_testing: Any = None,
+    config: AdvisorConfig | None = None,
+    min_priority: RecommendationPriority | str | None = None,
+    max_recommendations: int | None = None,
+    include_informational: bool | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> AdvisorResult:
+    """Analyze existing MetrivaAI audit results into prioritized improvement recommendations."""
+    with _client_from_args(sdk_config) as client:
+        return client.generate_recommendations(
+            report=report,
+            evaluation=evaluation,
+            data_quality=data_quality,
+            generalization=generalization,
+            robustness=robustness,
+            perturbation=perturbation,
+            drift=drift,
+            explainability=explainability,
+            benchmark=benchmark,
+            comparison=comparison,
+            advanced_testing=advanced_testing,
+            config=config,
+            min_priority=min_priority,
+            max_recommendations=max_recommendations,
+            include_informational=include_informational,
+        )
+
+
+def calculate_model_health(
+    report: Any = None,
+    *,
+    evaluation: Any = None,
+    data_quality: Any = None,
+    generalization: Any = None,
+    robustness: Any = None,
+    perturbation: Any = None,
+    drift: Any = None,
+    explainability: Any = None,
+    benchmark: Any = None,
+    comparison: Any = None,
+    advanced_testing: Any = None,
+    advisor_result: AdvisorResult | None = None,
+    config: HealthScoreConfig | None = None,
+    weights: HealthWeights | Mapping[str, float] | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> ModelHealthResult:
+    """Compute a normalized 0-100 multi-dimensional Model Health Score."""
+    with _client_from_args(sdk_config) as client:
+        return client.calculate_model_health(
+            report=report,
+            evaluation=evaluation,
+            data_quality=data_quality,
+            generalization=generalization,
+            robustness=robustness,
+            perturbation=perturbation,
+            drift=drift,
+            explainability=explainability,
+            benchmark=benchmark,
+            comparison=comparison,
+            advanced_testing=advanced_testing,
+            advisor_result=advisor_result,
+            config=config,
+            weights=weights,
+        )
+
+
 def audit_model(
     model: Any,
-    X: Any,
+    X: Any = None,
     y: Any = None,
     *,
+    X_test: Any = None,
+    y_test: Any = None,
     X_reference: Any = None,
     y_reference: Any = None,
     X_current: Any = None,
@@ -453,6 +541,8 @@ def audit_model(
             model,
             X,
             y=y,
+            X_test=X_test,
+            y_test=y_test,
             X_reference=X_reference,
             y_reference=y_reference,
             X_current=X_current,
@@ -480,10 +570,12 @@ __all__ = [
     "analyze_generalization",
     "audit_data_quality",
     "audit_model",
+    "calculate_model_health",
     "compare_models",
     "detect_model_drift",
     "evaluate_model",
     "explain_model",
+    "generate_recommendations",
     "inspect_model_artifact",
     "load_model",
     "load_sdk_config",

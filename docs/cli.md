@@ -50,6 +50,8 @@ Global options sit before the command group:
 | `metriva model explain` | Generate permutation importance, prediction sensitivity, and local occlusion explanations |
 | `metriva model generalization` | Detect overfitting, underfitting, generalization gaps, and learning curves |
 | `metriva compare models` | Compare multiple models across quality, generalization, robustness, latency, and business constraints |
+| `metriva advisor generate` | Diagnose traceable issues, candidate root causes, and prioritized actions from a saved JSON report |
+| `metriva health calculate` | Calculate multi-dimensional 0-100 Model Health Score and coverage from a saved JSON report |
 | `metriva model test` | Execute unified `AdvancedTestingEngine` |
 | `metriva model audit` | Execute a full end-to-end model audit (`audit_model`) |
 | `metriva report export INPUT` | Export saved JSON payloads to `human`, strict `json`, or self-contained `html` |
@@ -94,6 +96,11 @@ Global options sit before the command group:
 9. **Compare multiple models across quality, latency, and constraints:**
    ```bash
    metriva compare models --model rf=models/rf.onnx --model lr=models/lr.onnx --test-data data/test.csv --target churn --min-recall 0.85 --format json
+   ```
+10. **Generate prioritized recommendations and calculate Model Health Score from an audit JSON:**
+   ```bash
+   metriva advisor generate --report reports/audit.json --format json
+   metriva health calculate --report reports/audit.json --format human
    ```
 9. **Export a saved JSON report to HTML:**
    ```bash

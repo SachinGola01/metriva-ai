@@ -8,6 +8,7 @@ from metriva.adapters.exceptions import (
     MissingDependencyError,
 )
 from metriva.advanced_testing import AdvancedTestingError
+from metriva.ai import AdvisorError, HealthScoreError
 from metriva.benchmarking import BenchmarkError
 from metriva.comparison import ComparisonError
 from metriva.core.exceptions import (
@@ -45,6 +46,7 @@ __all__ = [
     "AdapterDetectionError",
     "AdapterError",
     "AdvancedTestingError",
+    "AdvisorError",
     "BenchmarkError",
     "ComparisonError",
     "ConfigurationError",
@@ -54,6 +56,7 @@ __all__ = [
     "EvaluationError",
     "ExplainabilityError",
     "GeneralizationError",
+    "HealthScoreError",
     "LeakageAnalysisError",
     "MetrivaError",
     "MissingDependencyError",

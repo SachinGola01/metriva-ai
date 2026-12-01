@@ -8,7 +8,16 @@ from typing import Annotated
 import typer
 
 from metriva import __version__
-from metriva.cli.commands import compare_cmd, config_cmd, data_cmd, doctor, model_cmd, report_cmd
+from metriva.cli.commands import (
+    advisor_cmd,
+    compare_cmd,
+    config_cmd,
+    data_cmd,
+    doctor,
+    health_cmd,
+    model_cmd,
+    report_cmd,
+)
 from metriva.cli.output import CLIState, handle_cli_exception
 from metriva.reporting import ReportExportFormat, normalize_report_format
 
@@ -89,6 +98,8 @@ def main_callback(
 
 app.add_typer(model_cmd.model_app, name="model")
 app.add_typer(compare_cmd.compare_app, name="compare")
+app.add_typer(advisor_cmd.advisor_app, name="advisor")
+app.add_typer(health_cmd.health_app, name="health")
 app.add_typer(data_cmd.data_app, name="data")
 app.add_typer(report_cmd.report_app, name="report")
 app.add_typer(config_cmd.config_app, name="config")

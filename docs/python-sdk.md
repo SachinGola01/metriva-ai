@@ -73,8 +73,8 @@ with MetrivaClient() as client:
 
 `src/metriva/sdk/` is intentionally structured into focused, non-circular modules:
 
-- `metriva.sdk.api`: Stateless functional entry points (`load_model`, `inspect_model_artifact`, `evaluate_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `analyze_generalization`, `compare_models`, `run_advanced_testing`, `audit_model`).
-- `metriva.sdk.client`: `MetrivaClient` context manager holding reusable Core Engine instances (`EvaluationEngine`, `DataQualityEngine`, `RobustnessEngine`, `PerturbationAnalyzer`, `DriftDetectionEngine`, `ExplainabilityEngine`, `GeneralizationEngine`, `BenchmarkEngine`, `ModelComparisonEngine`, `AdvancedTestingEngine`).
+- `metriva.sdk.api`: Stateless functional entry points (`load_model`, `inspect_model_artifact`, `evaluate_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `analyze_generalization`, `compare_models`, `generate_recommendations`, `calculate_model_health`, `run_advanced_testing`, `audit_model`).
+- `metriva.sdk.client`: `MetrivaClient` context manager holding reusable Core Engine instances (`EvaluationEngine`, `DataQualityEngine`, `RobustnessEngine`, `PerturbationAnalyzer`, `DriftDetectionEngine`, `ExplainabilityEngine`, `GeneralizationEngine`, `BenchmarkEngine`, `ModelComparisonEngine`, `ImprovementAdvisorEngine`, `ModelHealthEngine`, `AdvancedTestingEngine`).
 - `metriva.sdk.config`: `SDKConfig` and `resolve_sdk_config(...)` obeying Phase 2 `MetrivaConfig` 4-tier precedence.
 - `metriva.sdk.results`: `ModelAuditReport` contract and `summarize_result(...)`.
 - `metriva.sdk.serialization`: Strict JSON-safe `to_dict`, `to_json`, and `save_json` helpers (`allow_nan=False`).
@@ -190,7 +190,7 @@ All SDK errors inherit from `MetrivaError`:
 - `ModelError`, `ModelLoadError`, `UnsupportedModelError`, `AdapterError`, `AdapterDetectionError`, `MissingDependencyError`
 - `SecurityError` (refused unsafe binary deserialization / path guards)
 - `DatasetError`, `DataQualityError`, `LeakageAnalysisError`
-- `EvaluationError`, `RobustnessError`, `PerturbationError`, `DriftDetectionError`, `ExplainabilityError`, `GeneralizationError`, `BenchmarkError`, `ComparisonError`, `AdvancedTestingError`
+- `EvaluationError`, `RobustnessError`, `PerturbationError`, `DriftDetectionError`, `ExplainabilityError`, `GeneralizationError`, `BenchmarkError`, `ComparisonError`, `AdvisorError`, `HealthScoreError`, `AdvancedTestingError`
 - `ReportingError`, `SerializationError`
 
 ---

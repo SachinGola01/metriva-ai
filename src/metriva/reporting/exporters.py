@@ -171,6 +171,54 @@ def _format_human_from_dict(data: dict[str, Any]) -> str:
             lines.append("  Trade-offs:")
             for item in tradeoffs[:6]:
                 lines.append(f"    - {item}")
+    elif "issues" in data and "recommendations" in data and "analyzed_sources" in data:
+        lines.append("MetrivaAI Improvement Advisor Report")
+        lines.append(
+            f"  Sources: {', '.join(data.get('analyzed_sources') or []) or 'none'} | "
+            f"Issues: {len(data.get('issues') or [])} | "
+            f"Recommendations: {len(data.get('recommendations') or [])}"
+        )
+        for rec in (data.get("recommendations") or [])[:10]:
+            if isinstance(rec, dict):
+                prio = str(rec.get("priority", "medium")).upper()
+                lines.append(f"    - [{prio}] {rec.get('title')}: {rec.get('suggested_action')}")
+    elif "overall_score" in data and "dimension_scores" in data and "score_coverage" in data:
+        overall = data.get("overall_score")
+        status_str = str(data.get("status", "inconclusive")).upper()
+        score_text = (
+            f"{round(float(overall))}/100"
+            if isinstance(overall, (int, float))
+            else "INCONCLUSIVE"
+        )
+        cov = float(data.get("score_coverage") or 0.0) * 100.0
+        lines.append("MetrivaAI Model Health Score Report")
+        lines.append(
+            f"  Overall Health Score: {score_text} ({status_str}) | "
+            f"Dimensions: {data.get('evaluated_dimension_count')}/"
+            f"{data.get('total_dimension_count')} ({cov:.0f}% coverage)"
+        )
+        dims = data.get("dimension_scores") or {}
+        if isinstance(dims, dict):
+            for key, dim in dims.items():
+                if isinstance(dim, dict):
+                    if dim.get("available") and isinstance(dim.get("score"), (int, float)):
+                        lines.append(
+                            f"    - {key}: {dim['score']:.1f}/100 ({dim.get('status')})"
+                        )
+                    else:
+                        lines.append(
+                            f"    - {key}: unavailable ({dim.get('unavailable_reason')})"
+                        )
+        concerns = data.get("main_concerns") or []
+        if concerns:
+            lines.append("  Main concerns:")
+            for item in concerns[:6]:
+                lines.append(f"    - {item}")
+        top_recs = data.get("top_recommendations") or []
+        if top_recs:
+            lines.append("  Top recommendations:")
+            for idx, item in enumerate(top_recs[:5], start=1):
+                lines.append(f"    {idx}. {item}")
     elif "scores" in data and "audit_result" in data:
         lines.append("MetrivaAI Unified Model Audit Report")
         lines.append(f"  Status: {data.get('audit_result', {}).get('status')}")

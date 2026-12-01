@@ -9,6 +9,7 @@ from typing import Any
 from pydantic import Field
 
 from metriva.advanced_testing import AdvancedTestingConfig
+from metriva.ai import AdvisorConfig, HealthScoreConfig
 from metriva.benchmarking import BenchmarkConfig
 from metriva.comparison import ComparisonConfig
 from metriva.core.config import MetrivaConfig, extract_explicit_config_overrides
@@ -33,6 +34,8 @@ class SDKConfig(MetrivaDomainModel):
     generalization: GeneralizationConfig = Field(default_factory=GeneralizationConfig)
     benchmark: BenchmarkConfig = Field(default_factory=BenchmarkConfig)
     comparison: ComparisonConfig = Field(default_factory=ComparisonConfig)
+    advisor: AdvisorConfig = Field(default_factory=AdvisorConfig)
+    health: HealthScoreConfig = Field(default_factory=HealthScoreConfig)
     advanced_testing: AdvancedTestingConfig = Field(default_factory=AdvancedTestingConfig)
     json_indent: int | None = Field(default=2, ge=0, le=8)
     configure_sdk_logging: bool = True
