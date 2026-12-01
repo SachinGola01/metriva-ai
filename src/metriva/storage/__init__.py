@@ -1,5 +1,27 @@
-"""Local artifact and experiment storage layer for MetrivaAI (planned).
+"""Persistent local metadata and artifact storage contracts for MetrivaAI."""
 
-Persists audit runs, experiment metadata, candidate artifacts, and baseline
-snapshots locally on the user's machine.
-"""
+from __future__ import annotations
+
+from metriva.storage.models import (
+    JobLifecycleStatus,
+    RegisteredAgentRecord,
+    RegisteredDatasetRecord,
+    RegisteredModelRecord,
+    WebAuditRecord,
+    WebComparisonRecord,
+    WebExecutionMode,
+)
+from metriva.storage.repository import MetadataRepository
+from metriva.storage.sqlite import SQLiteMetadataRepository
+
+__all__ = [
+    "JobLifecycleStatus",
+    "MetadataRepository",
+    "RegisteredAgentRecord",
+    "RegisteredDatasetRecord",
+    "RegisteredModelRecord",
+    "SQLiteMetadataRepository",
+    "WebAuditRecord",
+    "WebComparisonRecord",
+    "WebExecutionMode",
+]

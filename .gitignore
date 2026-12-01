@@ -227,6 +227,7 @@ node_modules/
 web/frontend/dist/
 web/frontend/build/
 web/frontend/.next/
+*.tsbuildinfo
 npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*

@@ -42,3 +42,29 @@ jobs:
       - name: Validate source distribution and wheel build
         if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: python -m build
+
+  frontend:
+    name: Web Frontend Build & Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: web/frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: web/frontend
+        run: npm ci
+
+      - name: Run frontend unit and component tests
+        working-directory: web/frontend
+        run: npm test
+
+      - name: Build TypeScript and Vite bundle
+        working-directory: web/frontend
+        run: npm run build

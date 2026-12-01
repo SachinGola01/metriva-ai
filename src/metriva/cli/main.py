@@ -10,6 +10,7 @@ import typer
 from metriva import __version__
 from metriva.cli.commands import (
     advisor_cmd,
+    agent_cmd,
     compare_cmd,
     config_cmd,
     data_cmd,
@@ -18,6 +19,7 @@ from metriva.cli.commands import (
     health_cmd,
     model_cmd,
     report_cmd,
+    web_cmd,
 )
 from metriva.cli.output import CLIState, handle_cli_exception
 from metriva.reporting import ReportExportFormat, normalize_report_format
@@ -98,6 +100,8 @@ def main_callback(
 
 
 app.add_typer(model_cmd.model_app, name="model")
+app.add_typer(agent_cmd.agent_app, name="agent")
+app.add_typer(web_cmd.web_app, name="web")
 app.add_typer(deployment_cmd.deployment_app, name="deployment")
 app.add_typer(compare_cmd.compare_app, name="compare")
 app.add_typer(advisor_cmd.advisor_app, name="advisor")

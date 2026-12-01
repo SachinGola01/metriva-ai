@@ -18,4 +18,7 @@ Install all optional integrations together with:
 pip install "metriva-ai[all]"
 ```
 
-> **Capability Honesty:** `ModelCapabilities` inspects the **actual bound model instance** rather than assuming framework-wide support (for example, a `LinearRegression` or a `Pipeline` ending in `KMeans` reports `predict_proba=False`, and `PyTorchAdapter` reports `batch_inference=None` because `forward()` tensor semantics vary by model).
+## Web & Cross-Platform Support (Phase 15)
+
+- **Operating Systems:** Tested across Ubuntu Linux and Microsoft Windows in CI (`Python 3.10`, `3.11`, `3.12`, `3.13`), plus Node `22` for the React/TypeScript frontend (`web/frontend`).
+- **Web Stack:** FastAPI + Uvicorn backend (`web/backend/`), authenticated localhost Local Agent (`metriva.local_agent`), SQLite metadata storage (`metriva.storage`), and React 18 + Vite + Tailwind + Recharts frontend.

@@ -1,0 +1,213 @@
+"""FastAPI HTTP server exposing the authenticated localhost MetrivaAI Local Agent."""
+
+from __future__ import annotations
+
+import importlib
+import importlib.util
+from typing import Any
+
+from metriva.core.exceptions import MetrivaError, SecurityError
+from metriva.local_agent.config import LocalAgentConfig
+from metriva.local_agent.contracts import (
+    AgentAuditSubmitRequest,
+    AgentCompareSubmitRequest,
+    AgentHeartbeatRequest,
+    AgentInspectDatasetRequest,
+    AgentInspectModelRequest,
+    AgentPairRequest,
+)
+from metriva.local_agent.executor import LocalAgentExecutor
+from metriva.security import validate_host_header, validate_origin_header
+
+
+def create_local_agent_app(
+    executor: LocalAgentExecutor | None = None,
+    *,
+    config: LocalAgentConfig | None = None,
+) -> Any:
+    """Build a hardened FastAPI ASGI application for the localhost Local Agent."""
+    if importlib.util.find_spec("fastapi") is None:
+        raise MetrivaError(
+            "FastAPI is required to run the Local Agent server. Install with `pip install "
+            '"metriva-ai[web]"`.'
+        )
+
+    fastapi = importlib.import_module("fastapi")
+    cors = importlib.import_module("fastapi.middleware.cors")
+    responses = importlib.import_module("fastapi.responses")
+    base_mw = importlib.import_module("starlette.middleware.base")
+    FastAPI = fastapi.FastAPI
+    Header = fastapi.Header
+    CORSMiddleware = cors.CORSMiddleware
+    JSONResponse = responses.JSONResponse
+    BaseHTTPMiddleware = base_mw.BaseHTTPMiddleware
+
+    active_exec = executor or LocalAgentExecutor(config=config)
+    cfg = active_exec.config
+
+    app = FastAPI(
+        title="MetrivaAI Local Agent",
+        version=active_exec.version().agent_version,
+        docs_url="/docs",
+        redoc_url=None,
+    )
+    app.state.executor = active_exec
+
+    async def security_header_guard(request: Any, call_next: Any) -> Any:
+        try:
+            validate_host_header(request.headers.get("host"))
+            origin = request.headers.get("origin")
+            if origin is not None:
+                validate_origin_header(origin, allowed_origins=cfg.allowed_origins)
+        except SecurityError as exc:
+            return JSONResponse(status_code=403, content=exc.to_dict())
+        return await call_next(request)
+
+    app.add_middleware(BaseHTTPMiddleware, dispatch=security_header_guard)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=cfg.allowed_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST"],
+        allow_headers=["Authorization", "Content-Type"],
+    )
+
+    async def _sec_err(_request: Any, exc: SecurityError) -> Any:
+        msg_l = exc.message.lower()
+        status_code = 401 if ("token" in msg_l or "authorization" in msg_l) else 403
+        return JSONResponse(status_code=status_code, content=exc.to_dict())
+
+    async def _metriva_err(_request: Any, exc: MetrivaError) -> Any:
+        return JSONResponse(status_code=400, content=exc.to_dict())
+
+    app.add_exception_handler(SecurityError, _sec_err)
+    app.add_exception_handler(MetrivaError, _metriva_err)
+
+    def _require_auth(authorization: str | None) -> None:
+        active_exec.authenticate_header(authorization)
+
+    def get_health() -> Any:
+        return active_exec.health().model_dump(mode="json")
+
+    def get_version() -> Any:
+        return active_exec.version().model_dump(mode="json")
+
+    def post_pair(body: AgentPairRequest) -> Any:
+        return active_exec.pair(body).model_dump(mode="json")
+
+    def post_heartbeat(
+        _body: AgentHeartbeatRequest | None = None,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return active_exec.heartbeat().model_dump(mode="json")
+
+    def post_inspect_model(
+        body: AgentInspectModelRequest,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return active_exec.inspect_local_model(body.model_path)
+
+    def post_inspect_dataset(
+        body: AgentInspectDatasetRequest,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return active_exec.inspect_local_dataset(
+            dataset_path=body.dataset_path,
+            domain=body.domain,
+            target_column=body.target_column,
+            text_column=body.text_column,
+            timestamp_column=body.timestamp_column,
+        )
+
+    def post_audit(
+        body: AgentAuditSubmitRequest,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return active_exec.submit_audit(body).model_dump(mode="json")
+
+    def get_audit(
+        audit_id: str,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        res = active_exec.get_job_result(audit_id)
+        if res is None:
+            return JSONResponse(status_code=404, content={"detail": "Audit job not found."})
+        return res.model_dump(mode="json")
+
+    def get_audit_status(
+        audit_id: str,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        st = active_exec.get_job_status(audit_id)
+        if st is None:
+            return JSONResponse(status_code=404, content={"detail": "Audit job not found."})
+        return st.model_dump(mode="json")
+
+    def post_cancel_audit(
+        audit_id: str,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        st = active_exec.cancel_job(audit_id)
+        if st is None:
+            return JSONResponse(status_code=404, content={"detail": "Audit job not found."})
+        return st.model_dump(mode="json")
+
+    def post_comparison(
+        body: AgentCompareSubmitRequest,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        rec = active_exec.submit_comparison(body)
+        return rec.model_dump(mode="json")
+
+    def get_logs(
+        limit: int = 100,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return {"logs": active_exec.get_logs(limit=limit)}
+
+    app.add_api_route("/health", get_health, methods=["GET"])
+    app.add_api_route("/version", get_version, methods=["GET"])
+    app.add_api_route("/pair", post_pair, methods=["POST"])
+    app.add_api_route("/heartbeat", post_heartbeat, methods=["POST"])
+    app.add_api_route("/inspect/model", post_inspect_model, methods=["POST"])
+    app.add_api_route("/inspect/dataset", post_inspect_dataset, methods=["POST"])
+    app.add_api_route("/audits", post_audit, methods=["POST"], status_code=202)
+    app.add_api_route("/audits/{audit_id}", get_audit, methods=["GET"])
+    app.add_api_route("/audits/{audit_id}/status", get_audit_status, methods=["GET"])
+    app.add_api_route("/audits/{audit_id}/cancel", post_cancel_audit, methods=["POST"])
+    app.add_api_route("/comparisons", post_comparison, methods=["POST"], status_code=202)
+    app.add_api_route("/logs", get_logs, methods=["GET"])
+
+    return app
+
+
+def run_local_agent_server(
+    config: LocalAgentConfig | None = None,
+    *,
+    pairing_secret: str | None = None,
+) -> None:
+    """Start Uvicorn for the localhost-bound MetrivaAI Local Agent."""
+    if importlib.util.find_spec("uvicorn") is None:
+        raise MetrivaError(
+            "Uvicorn is required to serve the Local Agent. Install with `pip install "
+            '"metriva-ai[web]"`.'
+        )
+    uvicorn = importlib.import_module("uvicorn")
+    executor = LocalAgentExecutor(config=config, pairing_secret=pairing_secret)
+    app = create_local_agent_app(executor)
+    try:
+        uvicorn.run(app, host=executor.config.host, port=executor.config.port, log_level="info")
+    finally:
+        executor.shutdown()
+
+
+__all__ = ["create_local_agent_app", "run_local_agent_server"]

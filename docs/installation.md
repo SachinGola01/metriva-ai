@@ -1,7 +1,7 @@
 # Installation Guide
 
-> **Current Status — Phase 2 (`0.1.0` Pre-Alpha):**
-> MetrivaAI currently provides the Phase 1 package layout and Phase 2 Core Engine contracts (`metriva.core` domain models, configuration management, exception hierarchy, structured logging, and validation utilities). CLI commands, Python SDK `audit()` APIs, model adapters, evaluation pipelines, AI engines, Local Agent, and Web Platform features are **not yet implemented**.
+> **Current Status — Phase 15 (`0.1.0` Pre-Alpha):**
+> MetrivaAI includes the complete Core Engine, Python SDK (`import metriva`), CLI (`metriva`), Universal Vision/NLP/Time Series engine, Local Agent (`metriva agent`), SQLite persistence, and Web Platform (`web/backend` & `web/frontend`).
 
 ---
 
@@ -70,7 +70,14 @@ MetrivaAI keeps its base installation lightweight (`pydantic>=2.0` only) so deve
 | `metriva-ai[xgboost]` | Planned | XGBoost adapter support |
 | `metriva-ai[lightgbm]` | Planned | LightGBM adapter support |
 | `metriva-ai[onnx]` | Planned | ONNX Runtime adapter support |
-| `metriva-ai[explainability]` | Planned | Extended explainability backends (e.g., SHAP) |
-| `metriva-ai[web]` | Planned | Local Agent / Web backend API runtime |
+| `metriva-ai[explainability]` | **Available** | Extended explainability backends (e.g., SHAP) |
+| `metriva-ai[web]` | **Available (Phase 15)** | Local Agent & FastAPI Web backend runtime (`fastapi`, `uvicorn`, `httpx`, `python-multipart`) |
 
-> **CLI Entry Point Notice:** The `metriva` console command is reserved for the CLI implementation phase (Phase 11) and is intentionally not registered yet to avoid exposing a broken entry point.
+Also install Node.js (`>=20`) when developing or building `web/frontend`:
+
+```bash
+cd web/frontend
+npm install
+npm test
+npm run build
+```
