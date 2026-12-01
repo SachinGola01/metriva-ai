@@ -42,6 +42,7 @@ from metriva.evaluation.predictions import (
 )
 from metriva.evaluation.regression import RegressionContext
 from metriva.evaluation.results import (
+    BinaryCurveData,
     CalibrationCurveData,
     ConfusionMatrixResult,
     EvaluationResult,
@@ -61,6 +62,7 @@ from metriva.evaluation.validation import (
 
 __all__ = [
     "BaseTaskEvaluator",
+    "BinaryCurveData",
     "CalibrationCurveData",
     "ClassificationContext",
     "ClusteringContext",

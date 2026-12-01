@@ -57,6 +57,16 @@ from metriva.generalization import (
     GeneralizationEngine,
     GeneralizationResult,
 )
+from metriva.reporting import (
+    AuditHistoryComparison,
+    AuditHistoryEntry,
+    ReportConfig,
+    ReportDashboard,
+    ReportExportFormat,
+    ReportingEngine,
+    StructuredAuditReport,
+    StructuredComparisonReport,
+)
 from metriva.robustness import (
     PerturbationAnalysisReport,
     PerturbationAnalyzer,
@@ -187,6 +197,9 @@ class MetrivaClient:
         self.advisor_engine: ImprovementAdvisorEngine = ImprovementAdvisorEngine()
         self.health_engine: ModelHealthEngine = ModelHealthEngine(
             advisor_engine=self.advisor_engine
+        )
+        self.reporting_engine: ReportingEngine = ReportingEngine(
+            default_config=self.sdk_config.reporting
         )
         self.advanced_testing_engine: AdvancedTestingEngine = AdvancedTestingEngine(
             evaluation_engine=self.evaluation_engine,
@@ -871,6 +884,12 @@ class MetrivaClient:
         include_perturbation: bool = True,
         include_drift: bool = True,
         include_explainability: bool = True,
+        include_advisor: bool = True,
+        include_health: bool = True,
+        save_history: bool = False,
+        history_dir: str | Path | None = None,
+        generalization: GeneralizationResult | None = None,
+        benchmark: Any = None,
         advanced_config: AdvancedTestingConfig | None = None,
         dataset_metadata: DatasetMetadata | None = None,
         reference_dataset_metadata: DatasetMetadata | None = None,
@@ -992,7 +1011,31 @@ class MetrivaClient:
                     eval_cfg.primary_metric
                 ]
 
-            return ModelAuditReport(
+            advisor_res: AdvisorResult | None = None
+            if include_advisor:
+                advisor_res = self.advisor_engine.advise(
+                    evaluation=eval_res,
+                    data_quality=dq_res,
+                    generalization=generalization,
+                    benchmark=benchmark,
+                    advanced_testing=adv_res,
+                    config=self.sdk_config.advisor,
+                )
+
+            health_res: ModelHealthResult | None = None
+            if include_health:
+                health_res = self.health_engine.calculate(
+                    evaluation=eval_res,
+                    data_quality=dq_res,
+                    generalization=generalization,
+                    benchmark=benchmark,
+                    advanced_testing=adv_res,
+                    advisor_result=advisor_res,
+                    config=self.sdk_config.health,
+                )
+                scores["overall_health_score"] = health_res.overall_score
+
+            report_obj = ModelAuditReport(
                 audit_id=audit_contract.audit_id,
                 model_metadata=model_meta,
                 dataset_metadata=ds_meta,
@@ -1000,6 +1043,10 @@ class MetrivaClient:
                 audit_result=audit_contract,
                 data_quality=dq_res,
                 evaluation=eval_res,
+                generalization=generalization,
+                benchmark=benchmark,
+                advisor=advisor_res,
+                health=health_res,
                 advanced_testing=adv_res,
                 scores=scores,
                 findings=list(adv_res.findings),
@@ -1014,6 +1061,9 @@ class MetrivaClient:
                 duration_seconds=max(0.0, time.perf_counter() - start_perf),
                 audited_at=completed_at,
             )
+            if save_history:
+                self.reporting_engine.save_history(report_obj, history_dir=history_dir)
+            return report_obj
         except MetrivaError:
             raise
         except Exception as exc:
@@ -1056,6 +1106,127 @@ class MetrivaClient:
         """Return a developer-friendly summary of any SDK result."""
         self._ensure_open()
         return summarize_result(result)
+
+    def build_report(
+        self,
+        report: Any = None,
+        *,
+        config: ReportConfig | None = None,
+        **kwargs: Any,
+    ) -> StructuredAuditReport | StructuredComparisonReport:
+        """Build a Phase 12 structured report without re-executing upstream engines."""
+        self._ensure_open()
+        return self.reporting_engine.build(
+            report,
+            config=config or self.sdk_config.reporting,
+            **kwargs,
+        )
+
+    def show_report(
+        self,
+        report: Any,
+        *,
+        output_path: str | Path | None = None,
+        overwrite: bool = False,
+        open_browser: bool | None = None,
+        config: ReportConfig | None = None,
+    ) -> ReportDashboard:
+        """Render an offline interactive ReportDashboard for any audit or comparison."""
+        self._ensure_open()
+        return self.reporting_engine.show(
+            report,
+            output_path=output_path,
+            overwrite=overwrite,
+            open_browser=open_browser,
+            config=config or self.sdk_config.reporting,
+        )
+
+    def export_report(
+        self,
+        report: Any,
+        output_path: str | Path | None = None,
+        *,
+        format: ReportExportFormat | str = ReportExportFormat.HTML,
+        overwrite: bool = False,
+        title: str | None = None,
+        structured_json: bool = False,
+        csv_table: str | None = None,
+        config: ReportConfig | None = None,
+    ) -> tuple[str, Path | None]:
+        """Export any MetrivaAI report to HTML, PDF, JSON, CSV, or human text safely."""
+        self._ensure_open()
+        return self.reporting_engine.export(
+            report,
+            output_path=output_path,
+            format=format,
+            overwrite=overwrite,
+            title=title,
+            structured_json=structured_json,
+            csv_table=csv_table,
+            config=config or self.sdk_config.reporting,
+        )
+
+    def save_report_history(
+        self,
+        report: Any,
+        *,
+        history_dir: str | Path | None = None,
+        history_id: str | None = None,
+    ) -> AuditHistoryEntry:
+        """Persist report metadata & structured payload locally in audit history."""
+        self._ensure_open()
+        return self.reporting_engine.save_history(
+            report,
+            history_dir=history_dir,
+            history_id=history_id,
+        )
+
+    def list_report_history(
+        self,
+        *,
+        history_dir: str | Path | None = None,
+        model_name: str | None = None,
+        since: datetime | str | None = None,
+        until: datetime | str | None = None,
+        report_kind: str | None = None,
+        limit: int | None = None,
+    ) -> list[AuditHistoryEntry]:
+        """List stored local audit history entries with optional model/date filters."""
+        self._ensure_open()
+        entries, _warnings = self.reporting_engine.list_history(
+            history_dir=history_dir,
+            model_name=model_name,
+            since=since,
+            until=until,
+            report_kind=report_kind,
+            limit=limit,
+        )
+        return entries
+
+    def load_report_history(
+        self,
+        history_id: str,
+        *,
+        history_dir: str | Path | None = None,
+    ) -> tuple[AuditHistoryEntry, StructuredAuditReport | StructuredComparisonReport]:
+        """Load a previously stored historical audit or comparison report cleanly."""
+        self._ensure_open()
+        return self.reporting_engine.load_history(history_id, history_dir=history_dir)
+
+    def compare_report_history(
+        self,
+        baseline_id: str,
+        current_id: str,
+        *,
+        history_dir: str | Path | None = None,
+    ) -> AuditHistoryComparison:
+        """Compare two locally persisted historical audit reports where compatible."""
+        self._ensure_open()
+        return self.reporting_engine.compare_history(
+            baseline_id,
+            current_id,
+            history_dir=history_dir,
+        )
 
 
 __all__ = ["MetrivaClient"]

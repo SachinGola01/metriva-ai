@@ -11,8 +11,13 @@ import typer
 from rich.console import Console
 
 from metriva.cli.exit_codes import ExitCode, exit_code_for_exception
-from metriva.core.exceptions import MetrivaError
-from metriva.reporting import ReportExportFormat, export_report, normalize_report_format
+from metriva.core.exceptions import MetrivaError, ValidationError
+from metriva.reporting import (
+    ReportConfig,
+    ReportExportFormat,
+    export_report,
+    normalize_report_format,
+)
 
 
 @dataclass
@@ -58,22 +63,31 @@ def emit_rendered_output(
     title: str | None = None,
     has_actionable_findings: bool = False,
     fail_on_findings: bool = False,
+    structured_json: bool = False,
+    csv_table: str | None = None,
+    report_config: ReportConfig | None = None,
 ) -> None:
     """Render and optionally save output cleanly according to CLI flags."""
+    if fmt == ReportExportFormat.PDF and output_path is None:
+        raise ValidationError("PDF format requires `--output` (`-o`) file path.")
+
     rendered, saved_path = export_report(
         payload,
         output_format=fmt,
         output_path=output_path,
         overwrite=overwrite,
         title=title,
+        config=report_config,
+        structured_json=structured_json,
+        csv_table=csv_table,
     )
     console = make_console(no_color=state.no_color, stderr=False)
 
     if not state.quiet:
         if fmt == ReportExportFormat.JSON:
             typer.echo(rendered)
-        elif fmt == ReportExportFormat.HTML and saved_path is not None:
-            console.print(f"HTML report saved to: {saved_path}")
+        elif fmt in (ReportExportFormat.HTML, ReportExportFormat.PDF) and saved_path is not None:
+            console.print(f"{fmt.value.upper()} report saved to: {saved_path}", markup=False)
         else:
             console.print(rendered, markup=False)
             if saved_path is not None:

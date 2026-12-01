@@ -151,10 +151,13 @@ result = client.analyze_generalization(
 )
 ```
 
-### 5.8 Unified Model Auditing (`audit_model`, `run_advanced_testing`)
+### 5.8 Unified Model Auditing, Interactive Dashboards & History
 
 - `run_advanced_testing(...) -> AdvancedTestingResult`: Coordinates quality, baseline evaluation, robustness, perturbation, drift, and explainability.
-- `audit_model(...) -> ModelAuditReport`: Produces a unified report combining `AuditResult` (Phase 2 contract), `EvaluationResult`, `DataQualityResult`, and `AdvancedTestingResult` in one call.
+- `audit_model(...) -> ModelAuditReport`: Produces a unified report combining `AuditResult`, `EvaluationResult`, `DataQualityResult`, `AdvancedTestingResult`, `AdvisorResult`, and `ModelHealthResult` (plus optional `save_history=True`).
+- `report.show(...) -> ReportDashboard` and `client.show_report(report)`: Renders an interactive offline HTML5 dashboard cleanly without re-running underlying audits.
+- `report.export(path, format=...)` and `client.export_report(...)`: Export reports to `html`, `pdf` (optional `[reporting]` `reportlab`), `json`, `csv`, or `human`.
+- `client.save_report_history(...)`, `list_report_history(...)`, `load_report_history(...)`, and `compare_report_history(...)`: Manage local persistent audit history.
 
 ---
 

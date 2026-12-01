@@ -54,7 +54,9 @@ Global options sit before the command group:
 | `metriva health calculate` | Calculate multi-dimensional 0-100 Model Health Score and coverage from a saved JSON report |
 | `metriva model test` | Execute unified `AdvancedTestingEngine` |
 | `metriva model audit` | Execute a full end-to-end model audit (`audit_model`) |
-| `metriva report export INPUT` | Export saved JSON payloads to `human`, strict `json`, or self-contained `html` |
+| `metriva report show` | Render & view interactive offline dashboard from saved JSON (`--input`, `--theme`, `--output`, `--open`) |
+| `metriva report export` | Export saved JSON payloads to `human`, `json` (`--structured-json`), `html`, `pdf`, or `csv` (`--table`) |
+| `metriva report history` | Save (`--save-from`), list/filter (`--model`, `--since`, `--until`), load (`--load`), and compare (`--compare ... --with ...`) local audit history |
 
 ---
 
@@ -102,9 +104,13 @@ Global options sit before the command group:
    metriva advisor generate --report reports/audit.json --format json
    metriva health calculate --report reports/audit.json --format human
    ```
-9. **Export a saved JSON report to HTML:**
+11. **Export and view interactive dashboards, PDF/CSV reports, and audit history:**
    ```bash
-   metriva report export reports/data_audit.json --format html --output reports/data_audit.html
+   metriva report show --input reports/audit.json --output reports/dashboard.html
+   metriva report export --input reports/audit.json --format pdf --output reports/audit.pdf
+   metriva report export --input reports/audit.json --format csv --table recommendations --output reports/recs.csv
+   metriva report history --save-from reports/audit.json
+   metriva report history --model random_forest
    ```
 9. **Initialize and validate a configuration file:**
    ```bash
@@ -120,7 +126,7 @@ Global options sit before the command group:
   - `.csv`: Always supported (uses `pandas` when installed, or built-in Python `csv` fallback).
   - `.json`: Record arrays or columnar JSON.
   - `.parquet`: Supported only when `pandas` and a Parquet engine (`pyarrow`/`fastparquet`) are installed.
-- **Reports (`--format`):** `human`, `json` (strict finite-float JSON rejecting `NaN`/`Infinity`), and `html` (self-contained HTML5). Output writing refuses to silently overwrite existing files unless `--overwrite` is supplied.
+- **Reports (`--format`):** `human`, `json` (strict finite-float JSON rejecting `NaN`/`Infinity`), `html` (self-contained offline HTML5 interactive dashboard), `pdf` (optional `[reporting]` `reportlab`), and `csv` (documented tabular exports). Output writing refuses silent overwrite unless `--overwrite` is supplied and rejects path traversal (`..`).
 
 ---
 

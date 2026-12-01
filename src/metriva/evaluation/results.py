@@ -92,6 +92,30 @@ class CalibrationCurveData(MetrivaDomainModel):
         ]
 
 
+class BinaryCurveData(MetrivaDomainModel):
+    """Curve coordinates (ROC or Precision-Recall) for binary probability evaluation."""
+
+    curve_type: str
+    x_label: str
+    y_label: str
+    x_values: list[float]
+    y_values: list[float]
+    thresholds: list[float] = Field(default_factory=list)
+    area_under_curve: float | None = Field(default=None, ge=0.0, le=1.0)
+
+    @field_validator("x_values", "y_values", "thresholds")
+    @classmethod
+    def _validate_curve_points(cls, value: list[float]) -> list[float]:
+        return [validate_finite_float(item, "curve_point") for item in value]
+
+    @field_validator("area_under_curve")
+    @classmethod
+    def _validate_auc(cls, value: float | None) -> float | None:
+        if value is None:
+            return None
+        return validate_finite_float(value, "area_under_curve")
+
+
 class ProbabilityEvaluationSummary(MetrivaDomainModel):
     """Probability validation, scoring, and calibration diagnostics."""
 
@@ -102,6 +126,8 @@ class ProbabilityEvaluationSummary(MetrivaDomainModel):
     log_loss: float | None = None
     expected_calibration_error: float | None = None
     calibration_curve: CalibrationCurveData | None = None
+    roc_curve: BinaryCurveData | None = None
+    pr_curve: BinaryCurveData | None = None
     warnings: list[str] = Field(default_factory=list)
     unavailable_reason: str | None = None
 
@@ -211,6 +237,7 @@ class EvaluationResult(MetrivaDomainModel):
 
 
 __all__ = [
+    "BinaryCurveData",
     "CalibrationCurveData",
     "ConfusionMatrixResult",
     "EvaluationResult",

@@ -49,17 +49,17 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 | **Explainability** | **Implemented (Phase 6)** | `ExplainabilityEngine` providing permutation importance, perturbation sensitivity, model-native attributes, local baseline occlusion, capability reporting, and optional `[explainability]` SHAP integration |
 | **Generalization Analysis** | **Implemented (Phase 9)** | `GeneralizationEngine` detecting overfitting, underfitting, good generalization, high variance, generalization gaps, deterministic learning curves, candidate causes, and recommendations |
 | **Model Comparison & Benchmarking** | **Implemented (Phase 10)** | `ModelComparisonEngine` and `BenchmarkEngine` comparing models across metrics, generalization, robustness, latency/throughput/footprint, hard business constraints, soft preferences, and winner selection |
-| **AI Diagnosis & Health Score** | **Implemented (Phase 11)** | Rule-based `ImprovementAdvisorEngine` (issues, candidate root causes, prioritized actions) and 6-dimension `0-100` `ModelHealthEngine` with honest coverage & `INCONCLUSIVE` safeguards; automated Phase 12 optimization planned |
-| **Reporting & Storage** | **Partial (Phase 8)** | Reusable `human`, strict `json`, and self-contained `html` report rendering & export with overwrite protection (`metriva.reporting`); local experiment storage planned |
-| **Python SDK** | **Implemented (Phase 7)** | `MetrivaClient` (context manager), `evaluate_model`, `audit_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `run_advanced_testing`, `load_model`, `inspect_model_artifact`, JSON/summary DX |
-| **CLI (`metriva`)** | **Implemented (Phase 8)** | Terminal commands (`metriva model`, `metriva data`, `metriva report`, `metriva config`, `metriva doctor`), safe dataset/artifact handling, documented exit codes |
+| **AI Diagnosis & Health Score** | **Implemented (Phase 11)** | Rule-based `ImprovementAdvisorEngine` (issues, candidate root causes, prioritized actions) and 6-dimension `0-100` `ModelHealthEngine` with honest coverage & `INCONCLUSIVE` safeguards |
+| **Reporting, Dashboards & History** | **Implemented (Phase 12)** | Interactive offline HTML dashboards (`report.show()`, `metriva report show`), `html`/`pdf`/`json`/`csv`/`human` exports, multi-model comparison reports, 15 validated charts, and local audit history (`LocalAuditHistoryStore`) |
+| **Python SDK** | **Implemented (Phase 7–12)** | `MetrivaClient` (context manager), `evaluate_model`, `audit_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `analyze_generalization`, `compare_models`, `generate_recommendations`, `calculate_model_health`, `show_report`, `export_report`, JSON/history DX |
+| **CLI (`metriva`)** | **Implemented (Phase 8–12)** | Terminal commands (`metriva model`, `metriva compare`, `metriva advisor`, `metriva health`, `metriva data`, `metriva report show/export/history`, `metriva config`, `metriva doctor`), safe artifact handling, documented exit codes |
 | **Local Agent & Web** | Planned | Browser dashboard communicating locally with the MetrivaAI Local Agent |
 
 ---
 
 ## Installation Status
 
-MetrivaAI is **under development (Phase 11: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`, `typer`, `rich`); heavy ML framework and optional explainability integrations stay optional (`[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[explainability]`, `[all]`).
+MetrivaAI is **under development (Phase 12: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`, `typer`, `rich`); heavy ML frameworks, optional explainability (`[explainability]`), and optional PDF export (`[reporting]` / `[pdf]` with `reportlab>=4.0`) remain optional.
 
 ```bash
 git clone https://github.com/SachinGola01/metriva-ai.git
@@ -88,6 +88,7 @@ See [docs/installation.md](docs/installation.md) and [docs/cli.md](docs/cli.md) 
 - [Overfitting & Underfitting Detection](docs/generalization-analysis.md)
 - [Automatic Model Comparison](docs/model-comparison.md)
 - [Improvement Advisor & Model Health Score](docs/improvement-advisor.md)
+- [Reporting & Interactive Dashboard](docs/reporting-and-dashboard.md)
 - [Python SDK Guide](docs/python-sdk.md)
 - [CLI Reference](docs/cli.md)
 - [Classification Metrics](docs/classification-metrics.md)

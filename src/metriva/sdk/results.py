@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
 from pydantic import Field, field_validator
@@ -35,6 +36,15 @@ from metriva.robustness import (
     RobustnessResult,
 )
 
+if TYPE_CHECKING:
+    from metriva.reporting import (
+        AuditHistoryEntry,
+        ReportConfig,
+        ReportDashboard,
+        ReportExportFormat,
+        StructuredAuditReport,
+    )
+
 
 class ModelAuditReport(MetrivaDomainModel):
     """Unified SDK report aggregating Core Engine audit, quality, evaluation, and testing."""
@@ -46,6 +56,10 @@ class ModelAuditReport(MetrivaDomainModel):
     audit_result: AuditResult
     data_quality: DataQualityResult | None = None
     evaluation: EvaluationResult | None = None
+    generalization: GeneralizationResult | None = None
+    benchmark: ModelBenchmarkResult | None = None
+    advisor: AdvisorResult | None = None
+    health: ModelHealthResult | None = None
     advanced_testing: AdvancedTestingResult | None = None
     scores: dict[str, float | None] = Field(default_factory=dict)
     findings: list[ModelTestFinding] = Field(default_factory=list)
@@ -77,6 +91,73 @@ class ModelAuditReport(MetrivaDomainModel):
     def to_audit_result(self) -> AuditResult:
         """Return the underlying canonical Phase 2 AuditResult contract."""
         return self.audit_result
+
+    def to_structured_report(self, *, config: ReportConfig | None = None) -> StructuredAuditReport:
+        """Build a Phase 12 StructuredAuditReport without re-running underlying engines."""
+        from metriva.reporting import ReportBuilder
+
+        return ReportBuilder().build_audit_report(self, config=config)
+
+    def show(
+        self,
+        *,
+        output_path: str | Path | None = None,
+        overwrite: bool = False,
+        open_browser: bool | None = None,
+        config: ReportConfig | None = None,
+    ) -> ReportDashboard:
+        """Render an offline interactive ReportDashboard for this model audit."""
+        from metriva.reporting import ReportingEngine
+
+        return ReportingEngine().show(
+            self,
+            output_path=output_path,
+            overwrite=overwrite,
+            open_browser=open_browser,
+            config=config,
+        )
+
+    def export(
+        self,
+        output_path: str | Path,
+        *,
+        format: ReportExportFormat | str = "html",
+        overwrite: bool = False,
+        title: str | None = None,
+        structured_json: bool = False,
+        csv_table: str | None = None,
+        config: ReportConfig | None = None,
+    ) -> Path:
+        """Export this audit report to HTML, PDF, JSON, CSV, or human text safely."""
+        from metriva.reporting import ReportingEngine
+
+        _rendered, saved = ReportingEngine().export(
+            self,
+            output_path=output_path,
+            format=format,
+            overwrite=overwrite,
+            title=title,
+            structured_json=structured_json,
+            csv_table=csv_table,
+            config=config,
+        )
+        assert saved is not None
+        return saved
+
+    def save_history(
+        self,
+        *,
+        history_dir: str | Path | None = None,
+        history_id: str | None = None,
+    ) -> AuditHistoryEntry:
+        """Save this audit report to local MetrivaAI history storage."""
+        from metriva.reporting import ReportingEngine
+
+        return ReportingEngine().save_history(
+            self,
+            history_dir=history_dir,
+            history_id=history_id,
+        )
 
     def summary(self) -> str:
         """Return a readable multi-line audit summary for scripts and notebooks."""

@@ -19,6 +19,7 @@ from metriva.data_quality import DataQualityConfig
 from metriva.drift import DriftConfig
 from metriva.explainability import ExplainabilityConfig
 from metriva.generalization import GeneralizationConfig, LearningCurveConfig
+from metriva.reporting import ReportConfig
 from metriva.robustness import PerturbationConfig, RobustnessConfig
 
 
@@ -36,6 +37,7 @@ class SDKConfig(MetrivaDomainModel):
     comparison: ComparisonConfig = Field(default_factory=ComparisonConfig)
     advisor: AdvisorConfig = Field(default_factory=AdvisorConfig)
     health: HealthScoreConfig = Field(default_factory=HealthScoreConfig)
+    reporting: ReportConfig = Field(default_factory=ReportConfig)
     advanced_testing: AdvancedTestingConfig = Field(default_factory=AdvancedTestingConfig)
     json_indent: int | None = Field(default=2, ge=0, le=8)
     configure_sdk_logging: bool = True

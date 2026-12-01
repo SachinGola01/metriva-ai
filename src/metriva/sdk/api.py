@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +33,15 @@ from metriva.drift import DriftConfig, DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityConfig, ExplainabilityResult
 from metriva.generalization import GeneralizationConfig, GeneralizationResult
+from metriva.reporting import (
+    AuditHistoryComparison,
+    AuditHistoryEntry,
+    ReportConfig,
+    ReportDashboard,
+    ReportExportFormat,
+    StructuredAuditReport,
+    StructuredComparisonReport,
+)
 from metriva.robustness import (
     PerturbationAnalysisReport,
     PerturbationConfig,
@@ -528,6 +538,12 @@ def audit_model(
     include_perturbation: bool = True,
     include_drift: bool = True,
     include_explainability: bool = True,
+    include_advisor: bool = True,
+    include_health: bool = True,
+    save_history: bool = False,
+    history_dir: str | Path | None = None,
+    generalization: GeneralizationResult | None = None,
+    benchmark: Any = None,
     advanced_config: AdvancedTestingConfig | None = None,
     dataset_metadata: DatasetMetadata | None = None,
     reference_dataset_metadata: DatasetMetadata | None = None,
@@ -558,6 +574,12 @@ def audit_model(
             include_perturbation=include_perturbation,
             include_drift=include_drift,
             include_explainability=include_explainability,
+            include_advisor=include_advisor,
+            include_health=include_health,
+            save_history=save_history,
+            history_dir=history_dir,
+            generalization=generalization,
+            benchmark=benchmark,
             advanced_config=advanced_config,
             dataset_metadata=dataset_metadata,
             reference_dataset_metadata=reference_dataset_metadata,
@@ -566,20 +588,150 @@ def audit_model(
         )
 
 
+def build_report(
+    report: Any = None,
+    *,
+    config: ReportConfig | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+    **kwargs: Any,
+) -> StructuredAuditReport | StructuredComparisonReport:
+    """Build a structured Phase 12 audit or comparison report without re-auditing."""
+    with _client_from_args(sdk_config) as client:
+        return client.build_report(report, config=config, **kwargs)
+
+
+def show_report(
+    report: Any,
+    *,
+    output_path: str | Path | None = None,
+    overwrite: bool = False,
+    open_browser: bool | None = None,
+    config: ReportConfig | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> ReportDashboard:
+    """Create an offline interactive ReportDashboard for a MetrivaAI report."""
+    with _client_from_args(sdk_config) as client:
+        return client.show_report(
+            report,
+            output_path=output_path,
+            overwrite=overwrite,
+            open_browser=open_browser,
+            config=config,
+        )
+
+
+def export_report(
+    report: Any,
+    output_path: str | Path | None = None,
+    *,
+    format: ReportExportFormat | str = ReportExportFormat.HTML,
+    overwrite: bool = False,
+    title: str | None = None,
+    structured_json: bool = False,
+    csv_table: str | None = None,
+    config: ReportConfig | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> tuple[str, Path | None]:
+    """Export any MetrivaAI report into HTML, PDF, JSON, CSV, or human format."""
+    with _client_from_args(sdk_config) as client:
+        return client.export_report(
+            report,
+            output_path=output_path,
+            format=format,
+            overwrite=overwrite,
+            title=title,
+            structured_json=structured_json,
+            csv_table=csv_table,
+            config=config,
+        )
+
+
+def save_report_history(
+    report: Any,
+    *,
+    history_dir: str | Path | None = None,
+    history_id: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> AuditHistoryEntry:
+    """Save report metadata & redacted structured payload into local audit history."""
+    with _client_from_args(sdk_config) as client:
+        return client.save_report_history(
+            report,
+            history_dir=history_dir,
+            history_id=history_id,
+        )
+
+
+def list_report_history(
+    *,
+    history_dir: str | Path | None = None,
+    model_name: str | None = None,
+    since: datetime | str | None = None,
+    until: datetime | str | None = None,
+    report_kind: str | None = None,
+    limit: int | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> list[AuditHistoryEntry]:
+    """List locally persisted historical audit entries matching optional filters."""
+    with _client_from_args(sdk_config) as client:
+        return client.list_report_history(
+            history_dir=history_dir,
+            model_name=model_name,
+            since=since,
+            until=until,
+            report_kind=report_kind,
+            limit=limit,
+        )
+
+
+def load_report_history(
+    history_id: str,
+    *,
+    history_dir: str | Path | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> tuple[AuditHistoryEntry, StructuredAuditReport | StructuredComparisonReport]:
+    """Load a previously stored historical audit report cleanly."""
+    with _client_from_args(sdk_config) as client:
+        return client.load_report_history(history_id, history_dir=history_dir)
+
+
+def compare_report_history(
+    baseline_id: str,
+    current_id: str,
+    *,
+    history_dir: str | Path | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> AuditHistoryComparison:
+    """Compare two locally stored historical audit entries where compatible."""
+    with _client_from_args(sdk_config) as client:
+        return client.compare_report_history(
+            baseline_id,
+            current_id,
+            history_dir=history_dir,
+        )
+
+
 __all__ = [
     "analyze_generalization",
     "audit_data_quality",
     "audit_model",
+    "build_report",
     "calculate_model_health",
     "compare_models",
+    "compare_report_history",
     "detect_model_drift",
     "evaluate_model",
     "explain_model",
+    "export_report",
     "generate_recommendations",
     "inspect_model_artifact",
+    "list_report_history",
     "load_model",
+    "load_report_history",
     "load_sdk_config",
     "run_advanced_testing",
     "run_perturbation_analysis",
     "run_robustness_test",
+    "save_report_history",
+    "show_report",
 ]

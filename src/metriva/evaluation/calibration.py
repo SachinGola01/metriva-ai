@@ -10,7 +10,11 @@ import numpy.typing as npt
 
 from metriva.core.enums import TaskType
 from metriva.evaluation.exceptions import EvaluationError
-from metriva.evaluation.results import CalibrationCurveData, ProbabilityEvaluationSummary
+from metriva.evaluation.results import (
+    BinaryCurveData,
+    CalibrationCurveData,
+    ProbabilityEvaluationSummary,
+)
 from metriva.evaluation.validation import validate_probability_outputs
 
 
@@ -117,6 +121,32 @@ def compute_calibration_curve_and_ece(
     return curve, float(ece)
 
 
+def _downsample_curve(
+    xs: npt.NDArray[Any],
+    ys: npt.NDArray[Any],
+    thresholds: npt.NDArray[Any] | None = None,
+    max_points: int = 101,
+) -> tuple[list[float], list[float], list[float]]:
+    """Deterministically downsample curve points while preserving start and end vertices."""
+    n = len(xs)
+    if n <= max_points:
+        indices = np.arange(n, dtype=int)
+    else:
+        indices = np.unique(np.round(np.linspace(0, n - 1, max_points)).astype(int))
+    x_list = [float(xs[idx]) for idx in indices]
+    y_list = [float(ys[idx]) for idx in indices]
+    t_list: list[float] = []
+    if thresholds is not None and len(thresholds) > 0:
+        for idx in indices:
+            if idx < len(thresholds) and np.isfinite(thresholds[idx]):
+                t_list.append(float(thresholds[idx]))
+            elif t_list:
+                t_list.append(t_list[-1])
+            else:
+                t_list.append(1.0)
+    return x_list, y_list, t_list
+
+
 def evaluate_probabilities(
     y_true: npt.NDArray[Any],
     y_proba: npt.NDArray[Any] | None,
@@ -169,6 +199,39 @@ def evaluate_probabilities(
             n_bins=n_bins,
             strategy=strategy,
         )
+        roc_curve_data: BinaryCurveData | None = None
+        pr_curve_data: BinaryCurveData | None = None
+        if len(np.unique(y_binary)) == 2:
+            fpr, tpr, roc_thr = sklearn_metrics.roc_curve(y_binary, p_pos)
+            roc_auc_val = float(sklearn_metrics.roc_auc_score(y_binary, p_pos))
+            rx, ry, rt = _downsample_curve(fpr, tpr, roc_thr)
+            roc_curve_data = BinaryCurveData(
+                curve_type="roc",
+                x_label="False Positive Rate",
+                y_label="True Positive Rate",
+                x_values=rx,
+                y_values=ry,
+                thresholds=rt,
+                area_under_curve=min(1.0, max(0.0, roc_auc_val)),
+            )
+
+            prec_arr, rec_arr, pr_thr = sklearn_metrics.precision_recall_curve(y_binary, p_pos)
+            pr_auc_val = float(sklearn_metrics.average_precision_score(y_binary, p_pos))
+            # precision_recall_curve returns recall in descending order; sort ascending by recall
+            order = np.argsort(rec_arr)
+            px, py, pt = _downsample_curve(rec_arr[order], prec_arr[order], None)
+            if len(pr_thr) > 0 and len(order) > 0:
+                pt = [float(pr_thr[min(int(i), len(pr_thr) - 1)]) for i in order[: len(px)]]
+            pr_curve_data = BinaryCurveData(
+                curve_type="precision_recall",
+                x_label="Recall",
+                y_label="Precision",
+                x_values=px,
+                y_values=py,
+                thresholds=pt,
+                area_under_curve=min(1.0, max(0.0, pr_auc_val)),
+            )
+
         return ProbabilityEvaluationSummary(
             available=True,
             n_classes=2,
@@ -177,6 +240,8 @@ def evaluate_probabilities(
             log_loss=log_loss_val,
             expected_calibration_error=ece,
             calibration_curve=curve,
+            roc_curve=roc_curve_data,
+            pr_curve=pr_curve_data,
             warnings=warnings,
         )
 

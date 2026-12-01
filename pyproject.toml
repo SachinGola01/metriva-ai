@@ -104,12 +104,18 @@ onnx = [
 explainability = [
     "shap>=0.45",
 ]
+reporting = [
+    "reportlab>=4.0",
+]
+pdf = [
+    "reportlab>=4.0",
+]
 web = [
     "fastapi>=0.115",
     "uvicorn>=0.30",
 ]
 all = [
-    "metriva-ai[yaml,cli,core,sklearn,xgboost,lightgbm,pytorch,tensorflow,onnx,explainability,web]",
+    "metriva-ai[yaml,cli,core,sklearn,xgboost,lightgbm,pytorch,tensorflow,onnx,explainability,reporting,web]",
 ]
 
 # Development and CI quality tooling
@@ -122,12 +128,21 @@ dev = [
     "pandas>=2.1",
     "pyyaml>=6.0",
     "types-PyYAML>=6.0",
+    "reportlab>=4.0",
     "tomli>=2.0; python_version < '3.11'",
 ]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["metriva*"]
+
+[tool.setuptools.package-data]
+metriva = [
+    "py.typed",
+    "reporting/templates/*.html",
+    "reporting/assets/css/*.css",
+    "reporting/assets/js/*.js",
+]
 
 [tool.setuptools.package-dir]
 "" = "src"

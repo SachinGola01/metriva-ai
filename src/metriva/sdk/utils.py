@@ -30,6 +30,7 @@ _OPTIONAL_PACKAGES: tuple[str, ...] = (
     "lightgbm",
     "onnxruntime",
     "shap",
+    "reportlab",
 )
 
 

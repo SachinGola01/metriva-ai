@@ -4,8 +4,18 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any, Literal
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
+
+if TYPE_CHECKING:
+    from metriva.reporting import (
+        AuditHistoryEntry,
+        ReportConfig,
+        ReportDashboard,
+        ReportExportFormat,
+        StructuredComparisonReport,
+    )
 
 from pydantic import Field, field_validator
 
@@ -211,6 +221,75 @@ class ModelComparisonResult(MetrivaDomainModel):
                 f"score={score_str} | {self.primary_metric}={entry.primary_metric_value}"
             )
         return "\n".join(lines)
+
+    def to_structured_report(
+        self, *, config: ReportConfig | None = None
+    ) -> StructuredComparisonReport:
+        """Build a Phase 12 StructuredComparisonReport without re-running candidate models."""
+        from metriva.reporting import ReportBuilder
+
+        return ReportBuilder().build_comparison_report(self, config=config)
+
+    def show(
+        self,
+        *,
+        output_path: str | Path | None = None,
+        overwrite: bool = False,
+        open_browser: bool | None = None,
+        config: ReportConfig | None = None,
+    ) -> ReportDashboard:
+        """Render an offline interactive dashboard for this model comparison."""
+        from metriva.reporting import ReportingEngine
+
+        return ReportingEngine().show(
+            self,
+            output_path=output_path,
+            overwrite=overwrite,
+            open_browser=open_browser,
+            config=config,
+        )
+
+    def export(
+        self,
+        output_path: str | Path,
+        *,
+        format: ReportExportFormat | str = "html",
+        overwrite: bool = False,
+        title: str | None = None,
+        structured_json: bool = False,
+        csv_table: str | None = None,
+        config: ReportConfig | None = None,
+    ) -> Path:
+        """Export this comparison report to HTML, PDF, JSON, CSV, or human format."""
+        from metriva.reporting import ReportingEngine
+
+        _rendered, saved = ReportingEngine().export(
+            self,
+            output_path=output_path,
+            format=format,
+            overwrite=overwrite,
+            title=title,
+            structured_json=structured_json,
+            csv_table=csv_table,
+            config=config,
+        )
+        assert saved is not None
+        return saved
+
+    def save_history(
+        self,
+        *,
+        history_dir: str | Path | None = None,
+        history_id: str | None = None,
+    ) -> AuditHistoryEntry:
+        """Persist this comparison report to local audit history."""
+        from metriva.reporting import ReportingEngine
+
+        return ReportingEngine().save_history(
+            self,
+            history_dir=history_dir,
+            history_id=history_id,
+        )
 
 
 __all__ = [
