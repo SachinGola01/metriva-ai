@@ -37,12 +37,15 @@ classifiers = [
     "Topic :: Software Development :: Testing",
     "Typing :: Typed",
 ]
-# Core runtime dependencies kept lightweight (Pydantic v2 + NumPy + scikit-learn
-# for core schemas and evaluation metrics). Heavy deep learning frameworks remain optional.
+# Core runtime dependencies kept lightweight (Pydantic v2, NumPy, scikit-learn,
+# and lightweight CLI dependencies). Heavy deep learning frameworks remain optional.
 dependencies = [
     "pydantic>=2.0",
     "numpy>=1.26",
     "scikit-learn>=1.4",
+    "typer>=0.12,<0.29.2; python_version < '3.11'",
+    "typer>=0.12; python_version >= '3.11'",
+    "rich>=13.7",
 ]
 
 [project.urls]
@@ -51,9 +54,8 @@ Repository = "https://github.com/SachinGola01/metriva-ai"
 Documentation = "https://github.com/SachinGola01/metriva-ai/tree/main/docs"
 Issues = "https://github.com/SachinGola01/metriva-ai/issues"
 
-# Note: The `metriva` CLI entry point (`metriva = "metriva.cli.main:app"`) is
-# reserved for the CLI implementation phase and is intentionally omitted until
-# `metriva.cli.main` exists.
+[project.scripts]
+metriva = "metriva.cli.main:app"
 
 [project.optional-dependencies]
 # Optional YAML configuration file support
@@ -61,9 +63,10 @@ yaml = [
     "pyyaml>=6.0",
 ]
 
-# Future CLI and tabular runtime groups
+# CLI and tabular runtime groups (typer and rich are included in base dependencies)
 cli = [
-    "typer>=0.12",
+    "typer>=0.12,<0.29.2; python_version < '3.11'",
+    "typer>=0.12; python_version >= '3.11'",
     "rich>=13.7",
 ]
 core = [

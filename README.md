@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 7 (`0.1.0` Pre-Alpha):**
-> MetrivaAI has completed Phases 1–7: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, and the **Production-Ready Python SDK** (`MetrivaClient`, `metriva.evaluate_model`, `metriva.audit_model`, `metriva.audit_data_quality`, `metriva.run_robustness_test`, `metriva.run_perturbation_analysis`, `metriva.detect_model_drift`, `metriva.explain_model`, `metriva.run_advanced_testing`, `metriva.load_model`, and `metriva.inspect_model_artifact`). Benchmarking, hardened artifact loading, CLI commands, AI engines, Local Agent, and Web Platform features remain **planned**.
+> **Project Status — Phase 8 (`0.1.0` Pre-Alpha):**
+> MetrivaAI has completed Phases 1–8: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, the Production-Ready Python SDK (`import metriva`), and the **Production-Ready CLI (`metriva`)** (`model`, `data`, `report`, `config`, `doctor`, and reusable `metriva.reporting`). Benchmarking, hardened artifact loading, AI engines, Local Agent, and Web Platform features remain **planned**.
 
 ---
 
@@ -15,7 +15,7 @@ Machine learning models often fail silently in production due to hidden data qua
 
 MetrivaAI is architected around **one shared Core Engine** exposed through three first-class product interfaces:
 
-1. **CLI (`metriva`)** *(Planned)* — Audit, test, and optimize saved ML models directly from the terminal without modifying project source code.
+1. **CLI (`metriva`)** *(Implemented — Phase 8)* — Audit, inspect, evaluate, stress-test, explain, and export reports for ML models and datasets directly from the terminal.
 2. **Python SDK (`import metriva`)** *(Implemented — Phase 7)* — Embed evaluation suites, data quality & leakage audits, robustness, drift, explainability, and unified model auditing directly inside Python scripts, notebooks, and CI/CD pipelines.
 3. **Web Platform & Local Agent** *(Planned)* — Inspect evaluation reports, manage datasets/models, review AI recommendations, and launch local optimization experiments from a browser dashboard communicating with a secure **MetrivaAI Local Agent**.
 
@@ -49,25 +49,25 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 | **Explainability** | **Implemented (Phase 6)** | `ExplainabilityEngine` providing permutation importance, perturbation sensitivity, model-native attributes, local baseline occlusion, capability reporting, and optional `[explainability]` SHAP integration |
 | **Benchmarking** | Planned | Baseline comparisons, latency/memory profiling, and candidate regression gates |
 | **AI Diagnosis & Optimization** | Planned | Structured weakness diagnosis, experiment planning, and controlled candidate validation |
-| **Reporting & Storage** | Planned | Reproducible JSON/HTML/Markdown audit reports and local experiment artifact tracking |
+| **Reporting & Storage** | **Partial (Phase 8)** | Reusable `human`, strict `json`, and self-contained `html` report rendering & export with overwrite protection (`metriva.reporting`); local experiment storage planned |
 | **Python SDK** | **Implemented (Phase 7)** | `MetrivaClient` (context manager), `evaluate_model`, `audit_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `run_advanced_testing`, `load_model`, `inspect_model_artifact`, JSON/summary DX |
-| **CLI & Local Agent / Web** | Planned | Terminal commands (`metriva`) and browser dashboard via Local Agent |
+| **CLI (`metriva`)** | **Implemented (Phase 8)** | Terminal commands (`metriva model`, `metriva data`, `metriva report`, `metriva config`, `metriva doctor`), safe dataset/artifact handling, documented exit codes |
+| **Local Agent & Web** | Planned | Browser dashboard communicating locally with the MetrivaAI Local Agent |
 
 ---
 
 ## Installation Status
 
-MetrivaAI is **under development (Phase 7: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`); heavy ML framework and optional explainability integrations stay optional (`[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[explainability]`, `[all]`).
+MetrivaAI is **under development (Phase 8: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`, `typer`, `rich`); heavy ML framework and optional explainability integrations stay optional (`[xgboost]`, `[lightgbm]`, `[pytorch]`, `[tensorflow]`, `[onnx]`, `[explainability]`, `[all]`).
 
 ```bash
 git clone https://github.com/SachinGola01/metriva-ai.git
 cd metriva-ai
 pip install -e ".[dev]"
+metriva --help
 ```
 
-> **Note:** The `metriva` CLI command is reserved for the future CLI phase and is intentionally not registered until `metriva.cli.main` is implemented.
-
-See [docs/installation.md](docs/installation.md) for development setup details.
+See [docs/installation.md](docs/installation.md) and [docs/cli.md](docs/cli.md) for setup and CLI details.
 
 ---
 
@@ -85,6 +85,7 @@ See [docs/installation.md](docs/installation.md) for development setup details.
 - [Data Quality & Leakage Detection](docs/data-quality-and-leakage.md)
 - [Advanced Model Testing](docs/advanced-model-testing.md)
 - [Python SDK Guide](docs/python-sdk.md)
+- [CLI Reference](docs/cli.md)
 - [Classification Metrics](docs/classification-metrics.md)
 - [Regression Metrics](docs/regression-metrics.md)
 - [Clustering Metrics](docs/clustering-metrics.md)

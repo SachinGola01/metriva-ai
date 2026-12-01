@@ -35,8 +35,9 @@ def test_pyproject_configuration() -> None:
     for forbidden in ("torch", "tensorflow", "tensorflow-cpu"):
         assert all(not dep.startswith(forbidden) for dep in base_deps)
 
-    # No broken CLI console script entry point may be registered before CLI exists.
-    assert "scripts" not in project
+    # Verify registered CLI console script entry point matches Phase 8 module.
+    scripts = project.get("scripts", {})
+    assert scripts.get("metriva") == "metriva.cli.main:app"
 
     optional_deps = project.get("optional-dependencies", {})
     assert "dev" in optional_deps

@@ -8,6 +8,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 8 (`metriva.cli` & `metriva.reporting`)**:
+  - Registered console script entry point `metriva = "metriva.cli.main:app"` in `pyproject.toml` with Python 3.10-compatible `typer` & `rich` dependencies.
+  - Added modular CLI groups under `src/metriva/cli/` (`model`, `data`, `report`, `config`, `doctor`) delegating strictly to SDK and Core Engine services without duplicating analytical logic.
+  - Added reusable reporting exporters (`render_human_report`, `render_json_report`, `render_html_report`, `export_report`, `load_report_payload`) in `metriva.reporting` with overwrite protection and strict finite-float JSON safety.
+  - Added safe tabular dataset loading (`load_tabular_dataset` supporting CSV with stdlib fallback, JSON, and optional Parquet) and safe non-deserializing artifact handling (`load_model_for_cli` refusing pickle/joblib unless explicit `--trust-model`).
+  - Documented deterministic exit codes (`0` success, `1` general failure, `2` invalid arguments, `3` configuration error, `4` unsupported/security/missing error, `5` `--fail-on-findings`), updated CLI tests in `tests/cli/`, and added `docs/cli.md`.
 - **Phase 7 (`metriva` & `metriva.sdk`)**:
   - Added production-ready `MetrivaClient` (context manager, reusable Core Engine instances, 4-tier `MetrivaConfig` / `SDKConfig` resolution, secret-safe logging, clean lifecycle tracking) in `metriva.sdk.client`.
   - Added stateless public SDK functions (`load_model`, `inspect_model_artifact`, `evaluate_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `run_advanced_testing`, `audit_model`) with lazy PEP 562 top-level exports in `metriva.__init__`.

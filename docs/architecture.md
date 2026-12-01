@@ -1,6 +1,6 @@
 # MetrivaAI Architecture
 
-> **Status:** Phase 7 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, Advanced Model Testing & Production Python SDK Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.advanced_testing`, and `metriva.sdk` are implemented; benchmarking, hardened artifact loading, CLI commands, AI engines, Local Agent, and Web services remain **planned** for future phases.
+> **Status:** Phase 8 (Core Contracts, Adapters, Evaluation, Data Quality & Leakage, Advanced Model Testing, Python SDK & Production CLI Implemented). `metriva.core`, `metriva.adapters`, `metriva.evaluation`, `metriva.data_quality`, `metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.advanced_testing`, `metriva.sdk`, `metriva.reporting`, and `metriva.cli` are implemented; benchmarking, hardened artifact loading, AI engines, Local Agent, and Web services remain **planned** for future phases.
 
 ## 1. Architectural Overview
 
