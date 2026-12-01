@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any
@@ -45,10 +46,18 @@ def _is_pandas_series(obj: Any) -> bool:
 def _row_count(obj: Any, name: str) -> int:
     if obj is None:
         raise DatasetError(f"Input '{name}' must not be None.", context={"field": name})
+    if isinstance(obj, Mapping):
+        if not obj:
+            raise DatasetError(
+                f"Input '{name}' mapping must not be empty.",
+                context={"field": name},
+            )
+        first_val = next(iter(obj.values()))
+        return _row_count(first_val, name)
     if hasattr(obj, "shape") and isinstance(obj.shape, tuple):
         if len(obj.shape) == 0:
             raise DatasetError(
-                f"Input '{name}' must be 1D or 2D, got 0D scalar.",
+                f"Input '{name}' must be non-scalar, got 0D scalar.",
                 context={"field": name},
             )
         return int(obj.shape[0])
@@ -65,15 +74,22 @@ def _row_count(obj: Any, name: str) -> int:
 
 def _missing_mask_for_2d(obj: Any) -> npt.NDArray[Any] | None:
     """Compute a per-row boolean mask of missing values when inspectable."""
+    if isinstance(obj, Mapping):
+        return None
     if _is_pandas_dataframe(obj):
         return np.asarray(obj.isna().any(axis=1).to_numpy(), dtype=bool)
-    arr = np.asarray(obj)
+    try:
+        arr = np.asarray(obj)
+    except Exception:
+        return None
+    if arr.ndim == 0:
+        return None
     if arr.ndim == 1:
         arr = arr.reshape(-1, 1)
     if np.issubdtype(arr.dtype, np.number):
-        return np.asarray(~np.isfinite(arr).all(axis=1), dtype=bool)
-    if arr.dtype == object:
-        # Check None / float('nan') safely without mutating data.
+        axes = tuple(range(1, arr.ndim))
+        return np.asarray(~np.isfinite(arr).all(axis=axes), dtype=bool)
+    if arr.dtype == object and arr.ndim == 2:
         row_missing = np.zeros(arr.shape[0], dtype=bool)
         for idx in range(arr.shape[0]):
             for val in arr[idx]:
@@ -107,6 +123,8 @@ def _missing_mask_for_targets(arr: npt.NDArray[Any]) -> npt.NDArray[Any]:
 
 def _slice_rows(obj: Any, keep_mask: npt.NDArray[Any]) -> Any:
     """Return a non-mutated subset of rows matching keep_mask."""
+    if isinstance(obj, Mapping):
+        return {k: _slice_rows(v, keep_mask) for k, v in obj.items()}
     if _is_pandas_dataframe(obj) or _is_pandas_series(obj):
         return obj.loc[keep_mask]
     if isinstance(obj, np.ndarray):
@@ -222,12 +240,12 @@ def validate_prediction_outputs(
             context={"expected_samples": expected_samples, "actual_samples": actual},
         )
 
-    if task_type == TaskType.REGRESSION:
+    if task_type in (TaskType.REGRESSION, TaskType.TIME_SERIES_FORECASTING):
         if not np.issubdtype(y_pred.dtype, np.number):
-            raise EvaluationError("Regression predictions must be numeric.")
+            raise EvaluationError("Regression/forecasting predictions must be numeric.")
         if not np.isfinite(y_pred).all():
             raise EvaluationError(
-                "Regression predictions contain NaN or infinite values."
+                "Regression/forecasting predictions contain NaN or infinite values."
             )
         if y_true is not None:
             if y_true.ndim == 1 and y_pred.ndim == 2 and y_pred.shape[1] == 1:
@@ -243,7 +261,14 @@ def validate_prediction_outputs(
                         "y_pred_shape": list(y_pred.shape),
                     },
                 )
-    elif task_type in (TaskType.BINARY_CLASSIFICATION, TaskType.MULTICLASS_CLASSIFICATION):
+    elif task_type in (
+        TaskType.BINARY_CLASSIFICATION,
+        TaskType.MULTICLASS_CLASSIFICATION,
+        TaskType.IMAGE_CLASSIFICATION,
+        TaskType.TEXT_CLASSIFICATION,
+        TaskType.SENTIMENT_ANALYSIS,
+        TaskType.TIME_SERIES_ANOMALY_DETECTION,
+    ):
         if y_pred.ndim == 2 and y_pred.shape[1] == 1:
             y_pred = y_pred.ravel()
         elif y_pred.ndim != 1:

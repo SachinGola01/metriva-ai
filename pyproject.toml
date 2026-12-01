@@ -104,6 +104,16 @@ onnx = [
 explainability = [
     "shap>=0.45",
 ]
+vision = [
+    "pillow>=10.0",
+]
+nlp = [
+    "nltk>=3.8",
+]
+timeseries = [
+    "pandas>=2.1",
+    "scipy>=1.11",
+]
 reporting = [
     "reportlab>=4.0",
 ]
@@ -115,7 +125,7 @@ web = [
     "uvicorn>=0.30",
 ]
 all = [
-    "metriva-ai[yaml,cli,core,sklearn,xgboost,lightgbm,pytorch,tensorflow,onnx,explainability,reporting,web]",
+    "metriva-ai[yaml,cli,core,sklearn,xgboost,lightgbm,pytorch,tensorflow,onnx,vision,nlp,timeseries,explainability,reporting,web]",
 ]
 
 # Development and CI quality tooling

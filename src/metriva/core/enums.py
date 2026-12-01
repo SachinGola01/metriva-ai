@@ -5,14 +5,29 @@ from __future__ import annotations
 from enum import Enum
 
 
+class ModelDomain(str, Enum):
+    """High-level data and modeling modality domains supported by MetrivaAI."""
+
+    TABULAR = "tabular"
+    VISION = "vision"
+    NLP = "nlp"
+    TIME_SERIES = "time_series"
+
+
 class TaskType(str, Enum):
-    """Supported machine learning task types."""
+    """Supported machine learning task types across tabular, vision, NLP, and time series."""
 
     BINARY_CLASSIFICATION = "binary_classification"
     MULTICLASS_CLASSIFICATION = "multiclass_classification"
     MULTILABEL_CLASSIFICATION = "multilabel_classification"
     REGRESSION = "regression"
     CLUSTERING = "clustering"
+    IMAGE_CLASSIFICATION = "image_classification"
+    OBJECT_DETECTION = "object_detection"
+    TEXT_CLASSIFICATION = "text_classification"
+    SENTIMENT_ANALYSIS = "sentiment_analysis"
+    TIME_SERIES_FORECASTING = "time_series_forecasting"
+    TIME_SERIES_ANOMALY_DETECTION = "time_series_anomaly_detection"
 
 
 class FrameworkType(str, Enum):
@@ -134,6 +149,7 @@ __all__ = [
     "FrameworkType",
     "LogFormat",
     "LogLevel",
+    "ModelDomain",
     "RecommendationCategory",
     "ReportFormat",
     "SeverityLevel",

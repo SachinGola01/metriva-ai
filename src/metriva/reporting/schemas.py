@@ -91,6 +91,7 @@ class ExecutiveSummaryBlock(MetrivaDomainModel):
     audit_id: str
     audit_timestamp: datetime | None = None
     task_type: str = "unknown"
+    domain: str = "tabular"
     framework: str = "unknown"
     overall_health_score: float | None = Field(default=None, ge=0.0, le=100.0)
     health_status: str = "inconclusive"
@@ -126,6 +127,7 @@ class StructuredAuditReport(MetrivaDomainModel):
     explainability: dict[str, Any] = Field(default_factory=dict)
     advisor: dict[str, Any] = Field(default_factory=dict)
     deployment: dict[str, Any] = Field(default_factory=dict)
+    universal: dict[str, Any] = Field(default_factory=dict)
     limitations: dict[str, Any] = Field(default_factory=dict)
     visualizations: list[ChartSpec] = Field(default_factory=list)
     source_payload: dict[str, Any] = Field(default_factory=dict)
@@ -169,6 +171,7 @@ class AuditHistoryEntry(MetrivaDomainModel):
     report_kind: Literal["audit", "comparison"] = "audit"
     model_name: str = "unknown_model"
     task_type: str = "unknown"
+    domain: str = "tabular"
     framework: str = "unknown"
     overall_health_score: float | None = Field(default=None, ge=0.0, le=100.0)
     health_status: str = "inconclusive"

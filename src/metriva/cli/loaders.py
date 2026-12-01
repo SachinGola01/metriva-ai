@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 
 from metriva.adapters import ArtifactFormat, BaseModelAdapter
+from metriva.core.enums import ModelDomain
 from metriva.core.exceptions import (
     DatasetError,
     ModelLoadError,
@@ -22,11 +23,17 @@ from metriva.core.exceptions import (
     UnsupportedModelError,
 )
 from metriva.core.logging import get_logger
-from metriva.core.validation import validate_path
+from metriva.core.validation import (
+    infer_domain_from_task,
+    normalize_model_domain,
+    normalize_task_type,
+    validate_path,
+)
 from metriva.sdk import MissingDependencyError, inspect_model_artifact, load_model
 
 _LOGGER = get_logger("metriva.cli.loaders")
 _SUPPORTED_DATA_EXTENSIONS: frozenset[str] = frozenset({".csv", ".json", ".parquet"})
+_IMAGE_EXTENSIONS: frozenset[str] = frozenset({".png", ".jpg", ".jpeg", ".bmp", ".webp"})
 _LARGE_FILE_BYTES: int = 50 * 1024 * 1024
 
 
@@ -37,6 +44,21 @@ class LoadedTabularDataset:
     X: Any
     y: Any | None
     feature_names: tuple[str, ...]
+    row_count: int
+    warnings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class LoadedDomainDataset:
+    """Validated domain-aware CLI dataset supporting Vision, NLP, Time Series, and Tabular."""
+
+    X: Any
+    y: Any | None
+    domain: ModelDomain
+    feature_names: tuple[str, ...]
+    timestamps: tuple[Any, ...] | None
+    timestamp_column: str | None
+    annotations: tuple[Any, ...] | None
     row_count: int
     warnings: tuple[str, ...]
 
@@ -367,8 +389,306 @@ def load_model_for_cli(
     return load_model(loaded_obj, framework=framework, model_ref=inspection.path)
 
 
+def resolve_cli_domain(
+    domain: str | ModelDomain | None = None,
+    task_type: str | None = None,
+) -> ModelDomain:
+    """Resolve CLI model domain from explicit --domain flag or --task-type."""
+    if domain is not None:
+        return normalize_model_domain(domain)
+    if task_type is not None:
+        return infer_domain_from_task(normalize_task_type(task_type))
+    return ModelDomain.TABULAR
+
+
+def load_domain_dataset(
+    dataset_path: str | Path,
+    *,
+    domain: str | ModelDomain | None = None,
+    task_type: str | None = None,
+    target_column: str | None = None,
+    text_column: str | None = None,
+    timestamp_column: str | None = None,
+    input_format: str | None = None,
+    sample_size: int | None = None,
+    seed: int = 42,
+    allow_empty: bool = False,
+) -> LoadedDomainDataset:
+    """Safely load a Vision, NLP, Time Series, or Tabular dataset for CLI commands."""
+    resolved_domain = resolve_cli_domain(domain, task_type)
+    path = Path(dataset_path)
+    if not path.exists():
+        raise DatasetError(f"Dataset path does not exist: '{path}'.", context={"path": str(path)})
+
+    warnings: list[str] = []
+    if path.is_dir():
+        img_paths = sorted(
+            str(p)
+            for p in path.iterdir()
+            if p.is_file() and p.suffix.lower() in _IMAGE_EXTENSIONS
+        )
+        if not img_paths and not allow_empty:
+            raise DatasetError(
+                f"No supported image files found in directory '{path}'.",
+                context={"path": str(path)},
+            )
+        if sample_size is not None and len(img_paths) > sample_size:
+            img_paths = img_paths[:sample_size]
+            warnings.append(f"Image directory deterministically truncated to {sample_size} files.")
+        return LoadedDomainDataset(
+            X=img_paths,
+            y=None,
+            domain=ModelDomain.VISION,
+            feature_names=(),
+            timestamps=None,
+            timestamp_column=None,
+            annotations=None,
+            row_count=len(img_paths),
+            warnings=tuple(warnings),
+        )
+
+    validate_path(path, must_exist=True)
+    if not path.is_file():
+        raise DatasetError(f"Expected a dataset file at '{path}'.", context={"path": str(path)})
+    fmt = (input_format or "auto").strip().lower()
+    suffix = path.suffix.lower()
+
+    if fmt in {"npz", "npy"} or (fmt == "auto" and suffix in {".npz", ".npy"}):
+        # allow_pickle=False guarantees safe non-executable array loading
+        loaded_np = np.load(path, allow_pickle=False)
+        if isinstance(loaded_np, np.ndarray):
+            X_arr = loaded_np
+            y_arr = None
+            ts_tuple: tuple[Any, ...] | None = None
+        else:
+            keys = list(loaded_np.files)
+            if "X" in keys:
+                X_arr = loaded_np["X"]
+            elif "images" in keys:
+                X_arr = loaded_np["images"]
+            elif keys:
+                X_arr = loaded_np[keys[0]]
+            else:
+                raise DatasetError(f"NPZ archive '{path}' contains no arrays.")
+            y_arr = (
+                loaded_np["y"]
+                if "y" in keys
+                else (loaded_np["labels"] if "labels" in keys else None)
+            )
+            ts_tuple = tuple(loaded_np["timestamps"].tolist()) if "timestamps" in keys else None
+            loaded_np.close()
+        n_rows = len(X_arr)
+        if sample_size is not None and n_rows > sample_size:
+            X_arr = X_arr[:sample_size]
+            if y_arr is not None:
+                y_arr = y_arr[:sample_size]
+            if ts_tuple is not None:
+                ts_tuple = ts_tuple[:sample_size]
+            n_rows = len(X_arr)
+            warnings.append(f"Array dataset deterministically sliced to {sample_size} samples.")
+        return LoadedDomainDataset(
+            X=X_arr,
+            y=y_arr,
+            domain=resolved_domain,
+            feature_names=(),
+            timestamps=ts_tuple,
+            timestamp_column=timestamp_column,
+            annotations=None,
+            row_count=n_rows,
+            warnings=tuple(warnings),
+        )
+
+    if fmt == "json" or (fmt == "auto" and suffix == ".json"):
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            X_val = (
+                payload.get("X")
+                if "X" in payload
+                else payload.get("images")
+                or payload.get("texts")
+                or payload.get("series")
+                or payload.get("data")
+            )
+            if X_val is None:
+                raise DatasetError(
+                    f"JSON object '{path}' must contain one of keys: "
+                    "X, images, texts, series, or data.",
+                    context={"path": str(path), "keys": list(payload.keys())},
+                )
+            y_val = payload.get("y") if "y" in payload else payload.get("labels")
+            anns_raw = payload.get("annotations")
+            ts_raw = payload.get("timestamps")
+            X_out: Any = (
+                np.asarray(X_val, dtype=float)
+                if resolved_domain in {ModelDomain.VISION, ModelDomain.TIME_SERIES}
+                and isinstance(X_val, list)
+                and X_val
+                and not isinstance(X_val[0], str)
+                else X_val
+            )
+            n_items = len(X_val) if hasattr(X_val, "__len__") else 0
+            return LoadedDomainDataset(
+                X=X_out,
+                y=y_val,
+                domain=resolved_domain,
+                feature_names=tuple(payload.get("feature_names") or ()),
+                timestamps=tuple(ts_raw) if isinstance(ts_raw, list) else None,
+                timestamp_column=timestamp_column or payload.get("timestamp_column"),
+                annotations=tuple(anns_raw) if isinstance(anns_raw, list) else None,
+                row_count=int(n_items),
+                warnings=tuple(warnings),
+            )
+
+    # CSV, Parquet, or JSON record list
+    tab = load_tabular_dataset(
+        path,
+        target_column=target_column,
+        sample_size=None if resolved_domain == ModelDomain.TIME_SERIES else sample_size,
+        seed=seed,
+        allow_empty=allow_empty,
+    )
+    all_warnings = list(tab.warnings)
+    if (
+        resolved_domain == ModelDomain.TIME_SERIES
+        and sample_size is not None
+        and tab.row_count > sample_size
+    ):
+        tab = load_tabular_dataset(
+            path,
+            target_column=target_column,
+            sample_size=None,
+            seed=seed,
+            allow_empty=allow_empty,
+        )
+        all_warnings.append(
+            f"Time series deterministically sliced chronologically to first {sample_size} steps."
+        )
+
+    X_tab = tab.X
+    y_tab = tab.y
+    feat_names = list(tab.feature_names)
+    timestamps_out: tuple[Any, ...] | None = None
+
+    def _extract_col(col_name: str) -> tuple[list[Any], Any, tuple[str, ...]]:
+        idx = feat_names.index(col_name)
+        if hasattr(X_tab, "iloc"):
+            col_vals = X_tab[col_name].tolist()
+            rem = X_tab.drop(columns=[col_name])
+            return col_vals, rem, tuple(c for c in feat_names if c != col_name)
+        arr = np.asarray(X_tab, dtype=object)
+        col_vals = arr[:, idx].tolist()
+        rem_idx = [i for i in range(arr.shape[1]) if i != idx]
+        rem_arr = arr[:, rem_idx] if rem_idx else np.empty((len(arr), 0))
+        return col_vals, rem_arr, tuple(feat_names[i] for i in rem_idx)
+
+    if resolved_domain == ModelDomain.TIME_SERIES:
+        ts_col = timestamp_column
+        if ts_col is None:
+            for cand in ("timestamp", "date", "datetime", "time"):
+                if cand in feat_names:
+                    ts_col = cand
+                    break
+        if ts_col is not None and ts_col in feat_names:
+            ts_vals, rem_X, rem_names = _extract_col(ts_col)
+            timestamps_out = tuple(ts_vals)
+            X_tab = rem_X
+            feat_names = list(rem_names)
+        if sample_size is not None and tab.row_count > sample_size:
+            X_tab = X_tab.iloc[:sample_size] if hasattr(X_tab, "iloc") else X_tab[:sample_size]
+            if y_tab is not None:
+                y_tab = y_tab[:sample_size]
+            if timestamps_out is not None:
+                timestamps_out = timestamps_out[:sample_size]
+        if hasattr(X_tab, "to_numpy"):
+            X_tab = X_tab.to_numpy()
+        return LoadedDomainDataset(
+            X=X_tab,
+            y=y_tab,
+            domain=resolved_domain,
+            feature_names=tuple(feat_names),
+            timestamps=timestamps_out,
+            timestamp_column=ts_col or timestamp_column,
+            annotations=None,
+            row_count=len(X_tab),
+            warnings=tuple(all_warnings),
+        )
+
+    if resolved_domain == ModelDomain.NLP:
+        t_col = text_column
+        if t_col is None:
+            for cand in ("text", "sentence", "review", "document", "content"):
+                if cand in feat_names:
+                    t_col = cand
+                    break
+            if t_col is None and len(feat_names) == 1:
+                t_col = feat_names[0]
+        if t_col is None or t_col not in feat_names:
+            raise DatasetError(
+                f"NLP dataset '{path}' requires --text-col (available: {feat_names}).",
+                context={"path": str(path), "columns": feat_names},
+            )
+        txt_vals, _, _ = _extract_col(t_col)
+        texts = [
+            "" if (v is None or (isinstance(v, float) and np.isnan(v))) else str(v)
+            for v in txt_vals
+        ]
+        return LoadedDomainDataset(
+            X=texts,
+            y=y_tab,
+            domain=resolved_domain,
+            feature_names=(t_col,),
+            timestamps=None,
+            timestamp_column=None,
+            annotations=None,
+            row_count=len(texts),
+            warnings=tuple(all_warnings),
+        )
+
+    if resolved_domain == ModelDomain.VISION:
+        img_col = None
+        for cand in ("image_path", "image", "path", "file", "filepath"):
+            if cand in feat_names:
+                img_col = cand
+                break
+        if img_col is not None:
+            raw_paths, _, _ = _extract_col(img_col)
+            resolved_paths = []
+            for p_raw in raw_paths:
+                p_cand = Path(str(p_raw))
+                if not p_cand.is_absolute() and (path.parent / p_cand).exists():
+                    resolved_paths.append(str(path.parent / p_cand))
+                else:
+                    resolved_paths.append(str(p_raw))
+            return LoadedDomainDataset(
+                X=resolved_paths,
+                y=y_tab,
+                domain=resolved_domain,
+                feature_names=(img_col,),
+                timestamps=None,
+                timestamp_column=None,
+                annotations=None,
+                row_count=len(resolved_paths),
+                warnings=tuple(all_warnings),
+            )
+
+    return LoadedDomainDataset(
+        X=X_tab,
+        y=y_tab,
+        domain=resolved_domain,
+        feature_names=tuple(feat_names),
+        timestamps=timestamps_out,
+        timestamp_column=timestamp_column,
+        annotations=None,
+        row_count=tab.row_count,
+        warnings=tuple(all_warnings),
+    )
+
+
 __all__ = [
+    "LoadedDomainDataset",
     "LoadedTabularDataset",
+    "load_domain_dataset",
     "load_model_for_cli",
     "load_tabular_dataset",
+    "resolve_cli_domain",
 ]

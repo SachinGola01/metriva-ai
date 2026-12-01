@@ -59,7 +59,7 @@ def _build_prediction_summary(
             uniques = np.unique(predictions.y_pred)
             summary_stats["n_unique_predicted"] = float(len(uniques))
             unique_labels = [to_python_scalar(val) for val in uniques[:100]]
-    elif task_type == TaskType.REGRESSION:
+    elif task_type in (TaskType.REGRESSION, TaskType.TIME_SERIES_FORECASTING):
         arr = predictions.y_pred.astype(float, copy=False)
         summary_stats = {
             "pred_min": float(np.min(arr)),
@@ -120,6 +120,9 @@ class EvaluationEngine:
         if config.task_type in (
             TaskType.BINARY_CLASSIFICATION,
             TaskType.MULTICLASS_CLASSIFICATION,
+            TaskType.IMAGE_CLASSIFICATION,
+            TaskType.TEXT_CLASSIFICATION,
+            TaskType.SENTIMENT_ANALYSIS,
         ) and config.evaluation_options.get("include_probability_summary", True):
             need_proba = True
 
@@ -227,14 +230,28 @@ class EvaluationEngine:
                 inspected_model_meta.task_type is not None
                 and inspected_model_meta.task_type != config.task_type
             ):
-                raise ValidationError(
-                    f"Model task_type '{inspected_model_meta.task_type.value}' does not match "
-                    f"EvaluationConfig task_type '{config.task_type.value}'.",
-                    context={
-                        "model_task": inspected_model_meta.task_type.value,
-                        "config_task": config.task_type.value,
-                    },
+                reg_compatible = (
+                    inspected_model_meta.task_type == TaskType.REGRESSION
+                    and config.task_type == TaskType.TIME_SERIES_FORECASTING
                 )
+                cls_compatible = inspected_model_meta.task_type in {
+                    TaskType.BINARY_CLASSIFICATION,
+                    TaskType.MULTICLASS_CLASSIFICATION,
+                } and config.task_type in {
+                    TaskType.IMAGE_CLASSIFICATION,
+                    TaskType.TEXT_CLASSIFICATION,
+                    TaskType.SENTIMENT_ANALYSIS,
+                    TaskType.TIME_SERIES_ANOMALY_DETECTION,
+                }
+                if not (reg_compatible or cls_compatible):
+                    raise ValidationError(
+                        f"Model task_type '{inspected_model_meta.task_type.value}' does not match "
+                        f"EvaluationConfig task_type '{config.task_type.value}'.",
+                        context={
+                            "model_task": inspected_model_meta.task_type.value,
+                            "config_task": config.task_type.value,
+                        },
+                    )
 
             policy = self._resolve_missing_value_policy(config)
             prepared = prepare_evaluation_inputs(
@@ -276,6 +293,9 @@ class EvaluationEngine:
                 if config.task_type in (
                     TaskType.BINARY_CLASSIFICATION,
                     TaskType.MULTICLASS_CLASSIFICATION,
+                    TaskType.IMAGE_CLASSIFICATION,
+                    TaskType.TEXT_CLASSIFICATION,
+                    TaskType.SENTIMENT_ANALYSIS,
                 ):
                     norm_opt = config.evaluation_options.get("normalize_confusion_matrix")
                     confusion_matrix = build_confusion_matrix(
@@ -325,7 +345,7 @@ class EvaluationEngine:
                     warnings=warnings,
                 )
 
-            elif config.task_type == TaskType.REGRESSION:
+            elif config.task_type in (TaskType.REGRESSION, TaskType.TIME_SERIES_FORECASTING):
                 assert prepared.y_true is not None
                 reg_ctx = RegressionContext(
                     y_true=prepared.y_true,

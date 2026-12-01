@@ -22,6 +22,7 @@ from metriva.explainability import ExplainabilityConfig
 from metriva.generalization import GeneralizationConfig, LearningCurveConfig
 from metriva.reporting import ReportConfig
 from metriva.robustness import PerturbationConfig, RobustnessConfig
+from metriva.universal import UniversalAuditConfig
 
 
 class SDKConfig(MetrivaDomainModel):
@@ -41,6 +42,7 @@ class SDKConfig(MetrivaDomainModel):
     health: HealthScoreConfig = Field(default_factory=HealthScoreConfig)
     reporting: ReportConfig = Field(default_factory=ReportConfig)
     advanced_testing: AdvancedTestingConfig = Field(default_factory=AdvancedTestingConfig)
+    universal: UniversalAuditConfig = Field(default_factory=UniversalAuditConfig)
     json_indent: int | None = Field(default=2, ge=0, le=8)
     configure_sdk_logging: bool = True
 

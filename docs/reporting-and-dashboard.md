@@ -35,6 +35,7 @@ Phase 12 (`metriva.reporting`) transforms existing MetrivaAI audit and multi-mod
 - **I. Improvement Advisor**: Traceable `DetectedIssue` items with observed evidence, separated `RootCauseCandidate` hypotheses, and prioritized, deduplicated, non-contradictory recommendations with suggested actions and expected benefits.
 - **J. Deployment Performance**: Single-sample and batch latency (`mean`, `P95`, `P99`), throughput, artifact size, process RSS / `tracemalloc` memory, environment metadata, and explicit unavailability markers for unmeasured resource counters.
 - **K. Audit Limitations**: Missing inputs, skipped checks, unsupported tests, failed checks, framework/statistical limitations, inconclusive findings, and warnings.
+- **Universal Domain Breakdown** *(when `universal` / Vision, NLP, or Time Series audits are present)*: Domain, task type, object detection mAP/precision/recall/F1, time-series anomaly precision/recall/F1/FPR/delay, domain perturbation scenario table (`strategy`, `regime`, baseline vs perturbed degradation), and adversarial non-certification note (`Formal Certification: False`).
 
 ---
 

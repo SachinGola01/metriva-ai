@@ -26,7 +26,7 @@ from metriva.comparison import (
     SoftPreferences,
 )
 from metriva.core.config import MetrivaConfig
-from metriva.core.enums import FrameworkType, TaskType
+from metriva.core.enums import FrameworkType, ModelDomain, TaskType
 from metriva.core.models import DatasetMetadata, EvaluationConfig, ModelMetadata
 from metriva.data_quality import DataQualityConfig, DataQualityResult
 from metriva.deployment import (
@@ -57,6 +57,13 @@ from metriva.robustness import (
 from metriva.sdk.client import MetrivaClient
 from metriva.sdk.config import SDKConfig, resolve_sdk_config
 from metriva.sdk.results import ModelAuditReport
+from metriva.universal import (
+    AdversarialAssessmentReport,
+    AdversarialTestConfig,
+    TestRegime,
+    UniversalAuditConfig,
+    UniversalDomainResult,
+)
 
 
 def _client_from_args(config: MetrivaConfig | SDKConfig | None = None) -> MetrivaClient:
@@ -534,16 +541,23 @@ def audit_model(
     X_current: Any = None,
     y_current: Any = None,
     task_type: TaskType | str | None = None,
+    task: TaskType | str | None = None,
+    domain: ModelDomain | str | None = None,
     primary_metric: str | None = None,
     additional_metrics: Sequence[str] | None = None,
     evaluation_config: EvaluationConfig | None = None,
     feature_names: Sequence[str] | None = None,
+    timestamp_column: str | None = None,
+    timestamps: Sequence[Any] | None = None,
+    test_timestamps: Sequence[Any] | None = None,
+    annotations: Sequence[Any] | None = None,
     include_data_quality: bool = True,
     include_evaluation: bool = True,
     include_robustness: bool = True,
     include_perturbation: bool = True,
     include_drift: bool = True,
     include_explainability: bool = True,
+    include_adversarial: bool = False,
     include_advisor: bool = True,
     include_health: bool = True,
     save_history: bool = False,
@@ -551,6 +565,8 @@ def audit_model(
     generalization: GeneralizationResult | None = None,
     benchmark: Any = None,
     advanced_config: AdvancedTestingConfig | None = None,
+    universal_config: UniversalAuditConfig | None = None,
+    adversarial_config: AdversarialTestConfig | None = None,
     dataset_metadata: DatasetMetadata | None = None,
     reference_dataset_metadata: DatasetMetadata | None = None,
     framework: FrameworkType | str | None = None,
@@ -570,16 +586,23 @@ def audit_model(
             X_current=X_current,
             y_current=y_current,
             task_type=task_type,
+            task=task,
+            domain=domain,
             primary_metric=primary_metric,
             additional_metrics=additional_metrics,
             evaluation_config=evaluation_config,
             feature_names=feature_names,
+            timestamp_column=timestamp_column,
+            timestamps=timestamps,
+            test_timestamps=test_timestamps,
+            annotations=annotations,
             include_data_quality=include_data_quality,
             include_evaluation=include_evaluation,
             include_robustness=include_robustness,
             include_perturbation=include_perturbation,
             include_drift=include_drift,
             include_explainability=include_explainability,
+            include_adversarial=include_adversarial,
             include_advisor=include_advisor,
             include_health=include_health,
             save_history=save_history,
@@ -587,6 +610,8 @@ def audit_model(
             generalization=generalization,
             benchmark=benchmark,
             advanced_config=advanced_config,
+            universal_config=universal_config,
+            adversarial_config=adversarial_config,
             dataset_metadata=dataset_metadata,
             reference_dataset_metadata=reference_dataset_metadata,
             framework=framework,
@@ -765,11 +790,88 @@ def assess_deployment(
         )
 
 
+def audit_universal_domain(
+    model: Any,
+    X: Any,
+    y: Any = None,
+    *,
+    domain: ModelDomain | str | None = None,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: Sequence[str] | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    test_X: Any = None,
+    test_y: Any = None,
+    timestamp_column: str | None = None,
+    timestamps: Sequence[Any] | None = None,
+    test_timestamps: Sequence[Any] | None = None,
+    annotations: Sequence[Any] | None = None,
+    config: UniversalAuditConfig | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> UniversalDomainResult:
+    """Audit a Vision, NLP, or Time Series model and/or dataset."""
+    with _client_from_args(sdk_config) as client:
+        return client.audit_universal_domain(
+            model,
+            X,
+            y,
+            domain=domain,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            evaluation_config=evaluation_config,
+            test_X=test_X,
+            test_y=test_y,
+            timestamp_column=timestamp_column,
+            timestamps=timestamps,
+            test_timestamps=test_timestamps,
+            annotations=annotations,
+            config=config,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def run_adversarial_test(
+    model: Any,
+    X: Any,
+    y: Any = None,
+    *,
+    domain: ModelDomain | str = ModelDomain.TABULAR,
+    regime: TestRegime | str = TestRegime.ADVERSARIAL_ROBUSTNESS,
+    epsilon: float = 0.05,
+    max_char_edits: int = 2,
+    random_seed: int | None = None,
+    config: AdversarialTestConfig | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> AdversarialAssessmentReport:
+    """Run bounded empirical defensive perturbation tests with explicit non-certification."""
+    with _client_from_args(sdk_config) as client:
+        return client.run_adversarial_test(
+            model,
+            X,
+            y,
+            domain=domain,
+            regime=regime,
+            epsilon=epsilon,
+            max_char_edits=max_char_edits,
+            random_seed=random_seed,
+            config=config,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
 __all__ = [
     "analyze_generalization",
     "assess_deployment",
     "audit_data_quality",
     "audit_model",
+    "audit_universal_domain",
     "build_report",
     "calculate_model_health",
     "compare_models",
@@ -785,6 +887,7 @@ __all__ = [
     "load_report_history",
     "load_sdk_config",
     "run_advanced_testing",
+    "run_adversarial_test",
     "run_perturbation_analysis",
     "run_robustness_test",
     "save_report_history",

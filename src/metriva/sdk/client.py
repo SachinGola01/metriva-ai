@@ -44,11 +44,21 @@ from metriva.comparison import (
     SoftPreferences,
 )
 from metriva.core.config import MetrivaConfig
-from metriva.core.enums import AuditStatus, DatasetFormat, FrameworkType, TaskType
+from metriva.core.enums import (
+    AuditStatus,
+    DatasetFormat,
+    FrameworkType,
+    ModelDomain,
+    TaskType,
+)
 from metriva.core.exceptions import MetrivaError, ModelLoadError, SecurityError
 from metriva.core.logging import configure_logging
 from metriva.core.models import AuditResult, DatasetMetadata, EvaluationConfig, ModelMetadata
-from metriva.core.validation import normalize_task_type
+from metriva.core.validation import (
+    infer_domain_from_task,
+    normalize_model_domain,
+    normalize_task_type,
+)
 from metriva.data_quality import DataQualityConfig, DataQualityEngine, DataQualityResult
 from metriva.deployment import (
     ConcurrencyConfig,
@@ -89,6 +99,14 @@ from metriva.sdk.exceptions import SDKError
 from metriva.sdk.results import ModelAuditReport, summarize_result
 from metriva.sdk.serialization import save_json, to_dict, to_json
 from metriva.sdk.utils import build_evaluation_config, normalize_optional_framework
+from metriva.universal import (
+    AdversarialAssessmentReport,
+    AdversarialTestConfig,
+    TestRegime,
+    UniversalAuditConfig,
+    UniversalAuditEngine,
+    UniversalDomainResult,
+)
 
 _ARTIFACT_EXTENSIONS: frozenset[str] = frozenset(
     {
@@ -197,6 +215,9 @@ class MetrivaClient:
         )
         self.benchmark_engine: BenchmarkEngine = BenchmarkEngine()
         self.deployment_engine: DeploymentReadinessEngine = DeploymentReadinessEngine()
+        self.universal_engine: UniversalAuditEngine = UniversalAuditEngine(
+            evaluation_engine=self.evaluation_engine
+        )
         self.comparison_engine: ModelComparisonEngine = ModelComparisonEngine(
             adapter_registry=self.adapter_registry,
             evaluation_engine=self.evaluation_engine,
@@ -884,16 +905,23 @@ class MetrivaClient:
         X_current: Any = None,
         y_current: Any = None,
         task_type: TaskType | str | None = None,
+        task: TaskType | str | None = None,
+        domain: ModelDomain | str | None = None,
         primary_metric: str | None = None,
         additional_metrics: Sequence[str] | None = None,
         evaluation_config: EvaluationConfig | None = None,
         feature_names: Sequence[str] | None = None,
+        timestamp_column: str | None = None,
+        timestamps: Sequence[Any] | None = None,
+        test_timestamps: Sequence[Any] | None = None,
+        annotations: Sequence[Any] | None = None,
         include_data_quality: bool = True,
         include_evaluation: bool = True,
         include_robustness: bool = True,
         include_perturbation: bool = True,
         include_drift: bool = True,
         include_explainability: bool = True,
+        include_adversarial: bool = False,
         include_advisor: bool = True,
         include_health: bool = True,
         save_history: bool = False,
@@ -901,6 +929,8 @@ class MetrivaClient:
         generalization: GeneralizationResult | None = None,
         benchmark: Any = None,
         advanced_config: AdvancedTestingConfig | None = None,
+        universal_config: UniversalAuditConfig | None = None,
+        adversarial_config: AdversarialTestConfig | None = None,
         dataset_metadata: DatasetMetadata | None = None,
         reference_dataset_metadata: DatasetMetadata | None = None,
         framework: FrameworkType | str | None = None,
@@ -921,6 +951,7 @@ class MetrivaClient:
             resolved_names = feature_names or (
                 model_meta.input_features if model_meta.input_features else None
             )
+            eff_task_arg = task_type if task_type is not None else task
             ds_meta = dataset_metadata or _infer_dataset_metadata(
                 resolved_X,
                 feature_names=resolved_names,
@@ -930,13 +961,137 @@ class MetrivaClient:
             )
             eval_cfg = build_evaluation_config(
                 evaluation_config=evaluation_config,
-                task_type=task_type,
+                task_type=eff_task_arg,
                 inferred_model_task=model_meta.task_type,
                 default_task=self.core_config.evaluation.default_task,
                 primary_metric=primary_metric,
                 additional_metrics=additional_metrics,
                 random_seed=self.core_config.evaluation.random_seed,
             )
+            resolved_domain = (
+                normalize_model_domain(domain)
+                if domain is not None
+                else infer_domain_from_task(eval_cfg.task_type)
+            )
+
+            if resolved_domain != ModelDomain.TABULAR:
+                base_u = universal_config or self.sdk_config.universal
+                u_updates: dict[str, Any] = {
+                    "include_data_quality": include_data_quality,
+                    "include_evaluation": include_evaluation,
+                    "include_robustness": include_robustness,
+                    "include_adversarial": include_adversarial,
+                }
+                if adversarial_config is not None:
+                    u_updates["adversarial"] = adversarial_config
+                resolved_u_cfg = base_u.model_copy(update=u_updates)
+                univ_res = self.universal_engine.audit(
+                    adapter,
+                    resolved_X,
+                    resolved_y,
+                    domain=resolved_domain,
+                    task_type=eval_cfg.task_type,
+                    primary_metric=primary_metric or eval_cfg.primary_metric,
+                    additional_metrics=additional_metrics,
+                    evaluation_config=evaluation_config,
+                    test_X=X_current,
+                    test_y=y_current,
+                    timestamp_column=timestamp_column,
+                    timestamps=timestamps,
+                    test_timestamps=test_timestamps,
+                    annotations=annotations,
+                    config=resolved_u_cfg,
+                    model_metadata=model_meta,
+                    dataset_metadata=ds_meta,
+                )
+                eval_u_res = univ_res.evaluation
+                metrics_map = (
+                    eval_u_res.to_audit_result_metrics() if eval_u_res is not None else {}
+                )
+                if univ_res.object_detection is not None:
+                    od = univ_res.object_detection
+                    metrics_map = {
+                        "map": od.map,
+                        "precision": od.precision,
+                        "recall": od.recall,
+                        "f1": od.f1,
+                    }
+                elif univ_res.anomaly_evaluation is not None:
+                    an = univ_res.anomaly_evaluation
+                    metrics_map = {
+                        "f1": an.f1,
+                        "precision": an.precision,
+                        "recall": an.recall,
+                        "false_positive_rate": an.false_positive_rate,
+                    }
+                u_warnings = list(univ_res.warnings)
+                completed_at = datetime.now(timezone.utc)
+                u_status = (
+                    AuditStatus.COMPLETED_WITH_WARNINGS if u_warnings else AuditStatus.COMPLETED
+                )
+                audit_contract = AuditResult(
+                    model=model_meta.model_copy(
+                        update={"domain": resolved_domain, "task_type": eval_cfg.task_type}
+                    ),
+                    dataset=ds_meta.model_copy(
+                        update={
+                            "domain": resolved_domain,
+                            "timestamp_column": timestamp_column,
+                        }
+                    ),
+                    task_type=eval_cfg.task_type,
+                    metrics=metrics_map,
+                    status=u_status,
+                    warnings=u_warnings,
+                    started_at=started_at,
+                    completed_at=completed_at,
+                )
+                u_scores: dict[str, float | None] = {
+                    k: float(v) for k, v in metrics_map.items()
+                }
+                u_advisor_res: AdvisorResult | None = None
+                if include_advisor:
+                    u_advisor_res = self.advisor_engine.advise(
+                        evaluation=eval_u_res,
+                        benchmark=benchmark,
+                        universal=univ_res,
+                        config=self.sdk_config.advisor,
+                    )
+                u_health_res: ModelHealthResult | None = None
+                if include_health:
+                    u_health_res = self.health_engine.calculate(
+                        evaluation=eval_u_res,
+                        benchmark=benchmark,
+                        universal=univ_res,
+                        advisor_result=u_advisor_res,
+                        config=self.sdk_config.health,
+                    )
+                    u_scores["overall_health_score"] = u_health_res.overall_score
+                report_obj = ModelAuditReport(
+                    audit_id=audit_contract.audit_id,
+                    model_metadata=audit_contract.model,
+                    dataset_metadata=audit_contract.dataset,
+                    evaluation_config=eval_cfg,
+                    audit_result=audit_contract,
+                    evaluation=eval_u_res,
+                    generalization=generalization,
+                    benchmark=benchmark,
+                    universal_domain=univ_res,
+                    advisor=u_advisor_res,
+                    health=u_health_res,
+                    scores=u_scores,
+                    warnings=u_warnings,
+                    execution_metadata={
+                        "execution_mode": self.core_config.project.execution_mode.value,
+                        "local_first": self.core_config.security.local_execution,
+                        "domain": resolved_domain.value,
+                    },
+                    duration_seconds=max(0.0, time.perf_counter() - start_perf),
+                    audited_at=completed_at,
+                )
+                if save_history:
+                    self.reporting_engine.save_history(report_obj, history_dir=history_dir)
+                return report_obj
 
             base_adv = advanced_config or self.sdk_config.advanced_testing
             adv_cfg = base_adv.model_copy(
@@ -966,7 +1121,7 @@ class MetrivaClient:
                 reference_dataset_metadata=reference_dataset_metadata,
             )
 
-            eval_res: EvaluationResult | None = adv_res.baseline_evaluation
+            eval_res = adv_res.baseline_evaluation
             if not include_evaluation:
                 eval_res = None
             elif eval_res is None and (
@@ -995,9 +1150,19 @@ class MetrivaClient:
                 status = AuditStatus.COMPLETED
 
             completed_at = datetime.now(timezone.utc)
+            tab_model_meta = (
+                model_meta.model_copy(update={"domain": resolved_domain})
+                if model_meta.domain is None
+                else model_meta
+            )
+            tab_ds_meta = (
+                ds_meta.model_copy(update={"domain": resolved_domain})
+                if ds_meta.domain is None
+                else ds_meta
+            )
             audit_contract = AuditResult(
-                model=model_meta,
-                dataset=ds_meta,
+                model=tab_model_meta,
+                dataset=tab_ds_meta,
                 task_type=eval_cfg.task_type,
                 metrics=metrics_map,
                 status=status,
@@ -1047,8 +1212,8 @@ class MetrivaClient:
 
             report_obj = ModelAuditReport(
                 audit_id=audit_contract.audit_id,
-                model_metadata=model_meta,
-                dataset_metadata=ds_meta,
+                model_metadata=tab_model_meta,
+                dataset_metadata=tab_ds_meta,
                 evaluation_config=eval_cfg,
                 audit_result=audit_contract,
                 data_quality=dq_res,
@@ -1308,6 +1473,92 @@ class MetrivaClient:
             model_load_time_ms=model_load_time_ms,
             training_time_seconds=training_time_seconds,
         )
+
+    def audit_universal_domain(
+        self,
+        model: Any,
+        X: Any,
+        y: Any = None,
+        *,
+        domain: ModelDomain | str | None = None,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        additional_metrics: Sequence[str] | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        test_X: Any = None,
+        test_y: Any = None,
+        timestamp_column: str | None = None,
+        timestamps: Sequence[Any] | None = None,
+        test_timestamps: Sequence[Any] | None = None,
+        annotations: Sequence[Any] | None = None,
+        config: UniversalAuditConfig | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> UniversalDomainResult:
+        """Audit a Vision, NLP, or Time Series model/dataset using shared Core engines."""
+        self._ensure_open()
+        adapter = (
+            self.load_model(model, framework=framework, adapter_name=adapter_name)
+            if model is not None
+            else None
+        )
+        return self.universal_engine.audit(
+            adapter,
+            X,
+            y,
+            domain=domain,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            evaluation_config=evaluation_config,
+            test_X=test_X,
+            test_y=test_y,
+            timestamp_column=timestamp_column,
+            timestamps=timestamps,
+            test_timestamps=test_timestamps,
+            annotations=annotations,
+            config=config or self.sdk_config.universal,
+        )
+
+    def run_adversarial_test(
+        self,
+        model: Any,
+        X: Any,
+        y: Any = None,
+        *,
+        domain: ModelDomain | str = ModelDomain.TABULAR,
+        regime: TestRegime | str = TestRegime.ADVERSARIAL_ROBUSTNESS,
+        epsilon: float = 0.05,
+        max_char_edits: int = 2,
+        random_seed: int | None = None,
+        config: AdversarialTestConfig | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> AdversarialAssessmentReport:
+        """Run bounded empirical defensive perturbation tests with explicit non-certification."""
+        from metriva.universal.adversarial import run_adversarial_test as _run_adv
+
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        resolved_dom = normalize_model_domain(domain)
+        resolved_reg = (
+            regime
+            if isinstance(regime, TestRegime)
+            else TestRegime(str(regime).strip().lower())
+        )
+        cfg = config or AdversarialTestConfig(
+            enabled=True,
+            regime=resolved_reg,
+            domain=resolved_dom,
+            epsilon=epsilon,
+            max_char_edits=max_char_edits,
+            random_seed=(
+                random_seed
+                if random_seed is not None
+                else self.core_config.evaluation.random_seed
+            ),
+        )
+        return _run_adv(adapter, X, y, domain=resolved_dom, config=cfg)
 
 
 __all__ = ["MetrivaClient"]

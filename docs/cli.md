@@ -117,7 +117,13 @@ Global options sit before the command group:
    ```bash
    metriva deployment assess --model models/model.joblib --data data/test.csv --target target --trust-model --max-p95-latency-ms 40 --max-model-size-mb 50 --fail-on-not-ready
    ```
-9. **Initialize and validate a configuration file:**
+13. **Audit Vision, NLP, or Time Series datasets and models:**
+   ```bash
+   metriva data audit data/images/ --domain vision --format json
+   metriva model audit --model models/nlp.joblib --data data/reviews.csv --target label --domain nlp --text-col text --adversarial --trust-model
+   metriva model audit --model models/ts.joblib --data data/series.csv --target y --domain time_series --task-type time_series_forecasting --timestamp-col timestamp --forecast-horizon 7 --trust-model
+   ```
+14. **Initialize and validate a configuration file:**
    ```bash
    metriva config init --output metriva.json
    metriva config validate metriva.json

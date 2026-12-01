@@ -17,6 +17,7 @@ from metriva.evaluation.results import EvaluationResult
 from metriva.explainability.results import ExplainabilityResult
 from metriva.generalization.results import GeneralizationResult
 from metriva.robustness.results import PerturbationAnalysisReport, RobustnessResult
+from metriva.universal.results import UniversalDomainResult
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class AuditBundle:
     explainability: ExplainabilityResult | None = None
     benchmark: ModelBenchmarkResult | None = None
     comparison: ModelComparisonResult | None = None
+    universal: UniversalDomainResult | None = None
     advanced_testing: AdvancedTestingResult | None = None
     check_statuses: dict[str, CheckStatus] = field(default_factory=dict)
     failed_checks: dict[str, str] = field(default_factory=dict)
@@ -90,6 +92,7 @@ def normalize_audit_bundle(
     explainability: ExplainabilityResult | dict[str, Any] | None = None,
     benchmark: ModelBenchmarkResult | dict[str, Any] | None = None,
     comparison: ModelComparisonResult | dict[str, Any] | None = None,
+    universal: UniversalDomainResult | dict[str, Any] | None = None,
     advanced_testing: AdvancedTestingResult | dict[str, Any] | None = None,
 ) -> AuditBundle:
     """Consolidate any combination of MetrivaAI report objects without duplicating work."""
@@ -120,6 +123,7 @@ def normalize_audit_bundle(
     xai_res: ExplainabilityResult | None = _opt_model(explainability, ExplainabilityResult)
     bench_res: ModelBenchmarkResult | None = _opt_model(benchmark, ModelBenchmarkResult)
     comp_res: ModelComparisonResult | None = _opt_model(comparison, ModelComparisonResult)
+    univ_res: UniversalDomainResult | None = _opt_model(universal, UniversalDomainResult)
 
     model_name: str | None = None
     audit_status: AuditStatus | None = None
@@ -139,6 +143,13 @@ def normalize_audit_bundle(
                 dq_res = getattr(report, "data_quality", None)
             if adv is None:
                 adv = getattr(report, "advanced_testing", None)
+            if univ_res is None:
+                univ_res = getattr(report, "universal_domain", None)
+        elif isinstance(report, UniversalDomainResult):
+            univ_res = univ_res or report
+            model_name = report.model_name
+            if eval_res is None:
+                eval_res = report.evaluation
         elif isinstance(report, AdvancedTestingResult):
             adv = adv or report
         elif isinstance(report, ModelComparisonResult):
@@ -235,6 +246,7 @@ def normalize_audit_bundle(
         ("explainability", xai_res, "No ExplainabilityResult supplied."),
         ("benchmark", bench_res, "No ModelBenchmarkResult supplied."),
         ("comparison", comp_res, "No ModelComparisonResult supplied."),
+        ("universal", univ_res, "No UniversalDomainResult supplied."),
     ]
     for src_name, src_obj, miss_reason in source_slots:
         if src_obj is not None:
@@ -254,6 +266,7 @@ def normalize_audit_bundle(
         explainability=xai_res,
         benchmark=bench_res,
         comparison=comp_res,
+        universal=univ_res,
         advanced_testing=adv,
         check_statuses=check_statuses,
         failed_checks=failed_checks,

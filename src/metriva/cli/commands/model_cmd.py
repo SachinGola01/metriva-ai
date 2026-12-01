@@ -9,9 +9,14 @@ from typing import Annotated, Any
 import typer
 
 from metriva.adapters import ArtifactFormat
-from metriva.cli.loaders import load_model_for_cli, load_tabular_dataset
+from metriva.cli.loaders import (
+    load_domain_dataset,
+    load_model_for_cli,
+    load_tabular_dataset,
+    resolve_cli_domain,
+)
 from metriva.cli.output import CLIState, emit_rendered_output, handle_cli_exception, resolve_format
-from metriva.core.enums import SeverityLevel
+from metriva.core.enums import ModelDomain, SeverityLevel
 from metriva.core.exceptions import DatasetError, ModelLoadError
 from metriva.drift import DriftConfig
 from metriva.explainability import ExplainabilityConfig
@@ -25,7 +30,14 @@ from metriva.robustness import (
     PerturbationStrategy,
     RobustnessConfig,
 )
-from metriva.sdk import MetrivaClient, inspect_model_artifact, load_model
+from metriva.sdk import (
+    AdversarialTestConfig,
+    MetrivaClient,
+    TestRegime,
+    UniversalAuditConfig,
+    inspect_model_artifact,
+    load_model,
+)
 
 model_app = typer.Typer(
     help="Inspect, evaluate, stress-test, explain, and audit ML models locally."
@@ -606,16 +618,50 @@ def model_test(
 def model_audit(
     ctx: typer.Context,
     model: Annotated[Path, typer.Option("--model", "-m", help="Path to saved model artifact.")],
-    data: Annotated[Path, typer.Option("--data", "-d", help="Dataset path.")],
+    data: Annotated[Path, typer.Option("--data", "-d", help="Dataset path or image directory.")],
     target: Annotated[
         str | None, typer.Option("--target", "-t", help="Target column name.")
     ] = None,
     current: Annotated[
         Path | None, typer.Option("--current", help="Optional current drift dataset.")
     ] = None,
+    domain: Annotated[
+        str | None,
+        typer.Option("--domain", help="Model domain: tabular|vision|nlp|time_series."),
+    ] = None,
     task_type: Annotated[
         str | None, typer.Option("--task-type", help="Task type override.")
     ] = None,
+    input_format: Annotated[
+        str | None,
+        typer.Option("--input-format", help="Dataset format: auto|csv|json|npz|npy|image_dir."),
+    ] = None,
+    text_col: Annotated[
+        str | None, typer.Option("--text-col", help="Text column name for NLP CSV/JSON datasets.")
+    ] = None,
+    timestamp_col: Annotated[
+        str | None,
+        typer.Option("--timestamp-col", help="Timestamp column for time series datasets."),
+    ] = None,
+    forecast_horizon: Annotated[
+        int | None,
+        typer.Option("--forecast-horizon", help="Forecast horizon for time series tasks."),
+    ] = None,
+    annotation_format: Annotated[
+        str | None,
+        typer.Option("--annotation-format", help="Annotation format for vision object detection."),
+    ] = None,
+    adversarial: Annotated[
+        bool,
+        typer.Option(
+            "--adversarial/--no-adversarial",
+            help="Run bounded empirical defensive perturbation tests.",
+        ),
+    ] = False,
+    epsilon: Annotated[
+        float,
+        typer.Option("--epsilon", help="Bounded perturbation budget for adversarial testing."),
+    ] = 0.05,
     metric: Annotated[str | None, typer.Option("--metric", help="Primary metric ID.")] = None,
     sample_size: Annotated[
         int | None, typer.Option("--sample-size", help="Optional sample limit.")
@@ -645,30 +691,122 @@ def model_audit(
     fmt = resolve_format(format, state)
     try:
         effective_seed, overrides = _client_seed_overrides(state, seed)
-        loaded = load_tabular_dataset(
-            data, target_column=target, sample_size=sample_size, seed=effective_seed
-        )
-        cur_loaded = (
-            load_tabular_dataset(
-                current, target_column=target, sample_size=sample_size, seed=effective_seed
-            )
-            if current is not None
-            else None
-        )
+        resolved_dom = resolve_cli_domain(domain, task_type)
         adapter = load_model_for_cli(model, trust_model=trust_model)
-        with MetrivaClient(config_path=state.config_path, overrides=overrides) as client:
-            report = client.audit_model(
-                adapter,
-                loaded.X,
-                y=loaded.y,
-                X_reference=loaded.X if cur_loaded is not None else None,
-                y_reference=loaded.y if cur_loaded is not None else None,
-                X_current=cur_loaded.X if cur_loaded is not None else None,
-                y_current=cur_loaded.y if cur_loaded is not None else None,
-                task_type=task_type,
-                primary_metric=metric,
-                feature_names=loaded.feature_names,
+        if resolved_dom == ModelDomain.TABULAR and not (
+            data.is_dir() or (input_format is not None and input_format != "auto")
+        ):
+            loaded = load_tabular_dataset(
+                data, target_column=target, sample_size=sample_size, seed=effective_seed
             )
+            cur_loaded = (
+                load_tabular_dataset(
+                    current, target_column=target, sample_size=sample_size, seed=effective_seed
+                )
+                if current is not None
+                else None
+            )
+            with MetrivaClient(config_path=state.config_path, overrides=overrides) as client:
+                adv_cfg = (
+                    AdversarialTestConfig(
+                        enabled=True,
+                        regime=TestRegime.ADVERSARIAL_ROBUSTNESS,
+                        domain=ModelDomain.TABULAR,
+                        epsilon=epsilon,
+                        random_seed=effective_seed,
+                    )
+                    if adversarial
+                    else None
+                )
+                report = client.audit_model(
+                    adapter,
+                    loaded.X,
+                    y=loaded.y,
+                    X_reference=loaded.X if cur_loaded is not None else None,
+                    y_reference=loaded.y if cur_loaded is not None else None,
+                    X_current=cur_loaded.X if cur_loaded is not None else None,
+                    y_current=cur_loaded.y if cur_loaded is not None else None,
+                    domain=ModelDomain.TABULAR,
+                    task_type=task_type,
+                    primary_metric=metric,
+                    feature_names=loaded.feature_names,
+                    include_adversarial=adversarial,
+                    adversarial_config=adv_cfg,
+                )
+        else:
+            dom_loaded = load_domain_dataset(
+                data,
+                domain=resolved_dom,
+                task_type=task_type,
+                target_column=target,
+                text_column=text_col,
+                timestamp_column=timestamp_col,
+                input_format=input_format,
+                sample_size=sample_size,
+                seed=effective_seed,
+            )
+            cur_dom = (
+                load_domain_dataset(
+                    current,
+                    domain=resolved_dom,
+                    task_type=task_type,
+                    target_column=target,
+                    text_column=text_col,
+                    timestamp_column=timestamp_col,
+                    input_format=input_format,
+                    sample_size=sample_size,
+                    seed=effective_seed,
+                )
+                if current is not None
+                else None
+            )
+            u_cfg = UniversalAuditConfig()
+            if resolved_dom == ModelDomain.TIME_SERIES and forecast_horizon is not None:
+                u_cfg = u_cfg.model_copy(
+                    update={
+                        "time_series": u_cfg.time_series.model_copy(
+                            update={"forecast_horizon": forecast_horizon}
+                        )
+                    }
+                )
+            elif resolved_dom == ModelDomain.VISION and annotation_format is not None:
+                u_cfg = u_cfg.model_copy(
+                    update={
+                        "vision": u_cfg.vision.model_copy(
+                            update={"annotation_format": annotation_format}
+                        )
+                    }
+                )
+            adv_cfg_dom = (
+                AdversarialTestConfig(
+                    enabled=True,
+                    regime=TestRegime.ADVERSARIAL_ROBUSTNESS,
+                    domain=resolved_dom,
+                    epsilon=epsilon,
+                    random_seed=effective_seed,
+                )
+                if adversarial
+                else None
+            )
+            with MetrivaClient(config_path=state.config_path, overrides=overrides) as client:
+                report = client.audit_model(
+                    adapter,
+                    dom_loaded.X,
+                    y=dom_loaded.y,
+                    X_current=cur_dom.X if cur_dom is not None else None,
+                    y_current=cur_dom.y if cur_dom is not None else None,
+                    domain=resolved_dom,
+                    task_type=task_type,
+                    primary_metric=metric,
+                    feature_names=dom_loaded.feature_names or None,
+                    timestamp_column=dom_loaded.timestamp_column,
+                    timestamps=dom_loaded.timestamps,
+                    test_timestamps=cur_dom.timestamps if cur_dom is not None else None,
+                    annotations=dom_loaded.annotations,
+                    include_adversarial=adversarial,
+                    universal_config=u_cfg,
+                    adversarial_config=adv_cfg_dom,
+                )
         severe = any(
             f.severity in {SeverityLevel.HIGH, SeverityLevel.CRITICAL} for f in report.findings
         )

@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 9 (`0.1.0` Pre-Alpha):**
-> MetrivaAI has completed Phases 1–9: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, the Production-Ready Python SDK (`import metriva`), the Production-Ready CLI (`metriva`), and the **Overfitting & Underfitting Detection Engine** (`metriva.generalization`). Benchmarking, hardened artifact loading, AI optimization/recommendation pipelines, Local Agent, and Web Platform features remain **planned**.
+> **Project Status — Phase 14 (`0.1.0` Pre-Alpha):**
+> MetrivaAI has completed Phases 1–14: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, the Production-Ready Python SDK (`import metriva`), the Production-Ready CLI (`metriva`), Overfitting & Underfitting Detection (`metriva.generalization`), Automatic Model Comparison & Benchmarking (`metriva.comparison`, `metriva.benchmarking`), AI-Powered Improvement Advisor & Model Health Score (`metriva.ai`), Interactive Reporting & Dashboards (`metriva.reporting`), Deployment Readiness & Performance Testing (`metriva.deployment`), and **Universal Framework Expansion & Bounded Adversarial Testing** (`metriva.universal` for Vision, NLP, and Time Series). Local Agent and Web Platform features remain **planned**.
 
 ---
 
@@ -51,8 +51,9 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 | **Model Comparison & Benchmarking** | **Implemented (Phase 10)** | `ModelComparisonEngine` and `BenchmarkEngine` comparing models across metrics, generalization, robustness, latency/throughput/footprint, hard business constraints, soft preferences, and winner selection |
 | **AI Diagnosis & Health Score** | **Implemented (Phase 11)** | Rule-based `ImprovementAdvisorEngine` (issues, candidate root causes, prioritized actions) and 6-dimension `0-100` `ModelHealthEngine` with honest coverage & `INCONCLUSIVE` safeguards |
 | **Reporting, Dashboards & History** | **Implemented (Phase 12)** | Interactive offline HTML dashboards (`report.show()`, `metriva report show`), `html`/`pdf`/`json`/`csv`/`human` exports, multi-model comparison reports, 15 validated charts, and local audit history (`LocalAuditHistoryStore`) |
-| **Python SDK** | **Implemented (Phase 7–12)** | `MetrivaClient` (context manager), `evaluate_model`, `audit_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `analyze_generalization`, `compare_models`, `generate_recommendations`, `calculate_model_health`, `show_report`, `export_report`, JSON/history DX |
-| **CLI (`metriva`)** | **Implemented (Phase 8–12)** | Terminal commands (`metriva model`, `metriva compare`, `metriva advisor`, `metriva health`, `metriva data`, `metriva report show/export/history`, `metriva config`, `metriva doctor`), safe artifact handling, documented exit codes |
+| **Python SDK** | **Implemented (Phase 7–14)** | `MetrivaClient` (context manager), `evaluate_model`, `audit_model`, `audit_universal_domain`, `run_adversarial_test`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `analyze_generalization`, `compare_models`, `assess_deployment`, `generate_recommendations`, `calculate_model_health`, `show_report`, `export_report`, JSON/history DX |
+| **CLI (`metriva`)** | **Implemented (Phase 8–14)** | Terminal commands (`metriva model`, `metriva compare`, `metriva deployment`, `metriva advisor`, `metriva health`, `metriva data`, `metriva report show/export/history`, `metriva config`, `metriva doctor`), domain flags (`--domain vision/nlp/time_series`, `--adversarial`), safe artifact handling, documented exit codes |
+| **Universal Domain & Adversarial Auditing** | **Implemented (Phase 14)** | `UniversalAuditEngine` (`metriva.universal`) adding Vision (`image_classification`, `object_detection` IoU/mAP), NLP (`text_classification`, `sentiment_analysis`, meaning-preserving vs noise lexical robustness), Time Series (`time_series_forecasting`, `time_series_anomaly_detection`, temporal ordering & future leakage), and honest empirical non-certifying adversarial probes (`is_formal_certification=False`) |
 | **Local Agent & Web** | Planned | Browser dashboard communicating locally with the MetrivaAI Local Agent |
 
 ---
@@ -90,6 +91,7 @@ See [docs/installation.md](docs/installation.md) and [docs/cli.md](docs/cli.md) 
 - [Improvement Advisor & Model Health Score](docs/improvement-advisor.md)
 - [Reporting & Interactive Dashboard](docs/reporting-and-dashboard.md)
 - [Deployment Readiness & Performance Testing](docs/deployment-readiness.md)
+- [Universal Framework Expansion & Adversarial Testing](docs/universal-framework-support.md)
 - [Python SDK Guide](docs/python-sdk.md)
 - [CLI Reference](docs/cli.md)
 - [Classification Metrics](docs/classification-metrics.md)

@@ -124,9 +124,15 @@ def _render_audit_sections(
         ("explainability", "Explainability"),
         ("advisor", "Improvement Advisor"),
         ("deployment", "Deployment"),
-        ("limitations", "Audit Limitations"),
-        ("visualizations", "All Visualizations"),
     ]
+    if rep.universal:
+        nav_items.append(("universal", "Domain Breakdown"))
+    nav_items.extend(
+        [
+            ("limitations", "Audit Limitations"),
+            ("visualizations", "All Visualizations"),
+        ]
+    )
     nav_html = "".join(f'<a href="#{sid}">{_esc(lbl)}</a>' for sid, lbl in nav_items)
 
     ex = rep.executive_summary
@@ -147,7 +153,7 @@ def _render_audit_sections(
         + _kpi("Model Name", ex.model_name)
         + _kpi("Overall Health Score", score_str, _badge(ex.health_status))
         + _kpi("Score Coverage", cov_pct)
-        + _kpi("Task / Framework", f"{ex.task_type} / {ex.framework}")
+        + _kpi("Domain / Task", f"{ex.domain} / {ex.task_type} ({ex.framework})")
         + _kpi(
             "Findings (Critical / Total)",
             f"{ex.critical_findings_count} / {ex.total_findings_count}",
@@ -561,6 +567,82 @@ def _render_audit_sections(
         f"<h2>J. Deployment Performance</h2>{dep_inner}</section>"
     )
 
+    univ_html = ""
+    if rep.universal:
+        u = rep.universal
+        u_rows: list[tuple[str, Any]] = [
+            ("Domain", u.get("domain")),
+            ("Task Type", u.get("task_type")),
+            ("Framework", u.get("framework")),
+        ]
+        ev_u = u.get("evaluation")
+        if isinstance(ev_u, dict) and isinstance(ev_u.get("metrics"), dict):
+            top_k_val = ev_u["metrics"].get("top_k_accuracy")
+            if top_k_val is not None:
+                u_rows.append(("Top-k Accuracy", _fmt_num(top_k_val)))
+        det = u.get("object_detection")
+        if isinstance(det, dict):
+            u_rows.extend(
+                [
+                    ("Object Detection mAP", _fmt_num(det.get("map"))),
+                    ("mAP@0.50", _fmt_num(det.get("map_50"))),
+                    ("mAP@0.75", _fmt_num(det.get("map_75"))),
+                    ("Detection F1", _fmt_num(det.get("f1"))),
+                ]
+            )
+        an = u.get("anomaly_evaluation")
+        if isinstance(an, dict):
+            u_rows.extend(
+                [
+                    ("Anomaly Precision", _fmt_num(an.get("precision"))),
+                    ("Anomaly Recall", _fmt_num(an.get("recall"))),
+                    ("Anomaly F1", _fmt_num(an.get("f1"))),
+                    ("False Positive Rate", _fmt_num(an.get("false_positive_rate"))),
+                    ("Mean Detection Delay", _fmt_num(an.get("mean_detection_delay_steps"))),
+                ]
+            )
+        sent = u.get("sentiment_analysis")
+        if isinstance(sent, dict):
+            u_rows.append(("Low-Confidence Rate", _fmt_num(sent.get("low_confidence_rate"))))
+        adv_u = u.get("adversarial")
+        if isinstance(adv_u, dict):
+            u_rows.extend(
+                [
+                    ("Adversarial Regime", adv_u.get("regime")),
+                    ("Adversarial Budget", adv_u.get("budget")),
+                    ("Worst Case Degradation", _fmt_num(adv_u.get("worst_case_degradation"))),
+                    ("Max Flip Rate", _fmt_num(adv_u.get("max_flip_rate"))),
+                    ("Formal Certification", adv_u.get("is_formal_certification")),
+                    ("Certification Disclaimer", adv_u.get("certification_disclaimer")),
+                ]
+            )
+        scenarios = u.get("robustness_scenarios") or []
+        scen_html = ""
+        if isinstance(scenarios, list) and scenarios:
+            s_rows = "".join(
+                f"<tr><td>{_esc(s.get('strategy'))}</td>"
+                f"<td>{_esc(s.get('regime'))}</td>"
+                f"<td>{_fmt_num(s.get('baseline_metric'))}</td>"
+                f"<td>{_fmt_num(s.get('perturbed_metric'))}</td>"
+                f"<td>{_fmt_num(s.get('degradation'))}</td>"
+                f"<td>{_esc(s.get('unsupported_reason') or 'OK')}</td></tr>"
+                for s in scenarios
+                if isinstance(s, dict)
+            )
+            scen_html = (
+                '<h3>Domain Perturbation Scenarios</h3><div class="table-wrap"><table>'
+                "<thead><tr><th>Strategy</th><th>Regime</th><th>Baseline</th>"
+                "<th>Perturbed</th><th>Degradation</th><th>Status</th></tr></thead>"
+                f"<tbody>{s_rows}</tbody></table></div>"
+            )
+        univ_html = (
+            '<section id="universal" class="card">'
+            "<h2>Universal Domain Breakdown</h2>"
+            + _kv_table(u_rows)
+            + scen_html
+            + "</section>"
+        )
+
     # K. Limitations
     lim = rep.limitations
     lim_blocks: list[str] = []
@@ -620,6 +702,7 @@ def _render_audit_sections(
             xai_html,
             adv_html,
             dep_html,
+            univ_html,
             lim_html,
             viz_html,
             json_appendix,

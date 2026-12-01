@@ -17,12 +17,14 @@ from metriva.core.enums import (
     ExecutionMode,
     ExperimentStatus,
     FrameworkType,
+    ModelDomain,
     RecommendationCategory,
     SeverityLevel,
     TaskType,
 )
 from metriva.core.exceptions import ValidationError as MetrivaValidationError
 from metriva.core.validation import (
+    normalize_model_domain,
     normalize_task_type,
     validate_audit_modules,
     validate_dataset_metadata_consistency,
@@ -104,6 +106,8 @@ class ModelMetadata(MetrivaDomainModel):
     model_version: str = "0.1.0"
     model_path: Path | None = None
     task_type: TaskType | None = None
+    domain: ModelDomain | None = None
+    input_contract: str | None = None
     input_features: list[str] = Field(default_factory=list)
     input_schema: dict[str, str] = Field(default_factory=dict)
     output_info: dict[str, Any] = Field(default_factory=dict)
@@ -153,7 +157,18 @@ class DatasetMetadata(MetrivaDomainModel):
     feature_names: list[str] = Field(default_factory=list)
     target_info: dict[str, Any] = Field(default_factory=dict)
     dataset_format: DatasetFormat = DatasetFormat.IN_MEMORY
+    domain: ModelDomain | None = None
+    timestamp_column: str | None = None
+    annotation_format: str | None = None
+    forecast_horizon: int | None = Field(default=None, ge=1)
     metadata: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("domain", mode="before")
+    @classmethod
+    def _validate_dataset_domain(cls, value: ModelDomain | str | None) -> ModelDomain | None:
+        if value is None:
+            return None
+        return normalize_model_domain(value)
 
     @field_validator("dataset_name")
     @classmethod

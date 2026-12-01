@@ -209,7 +209,13 @@ def _calc_mase(ctx: RegressionContext) -> float | None:
     return float(mae / naive_scale)
 
 
-_REG = (TaskType.REGRESSION,)
+def _calc_forecast_bias(ctx: RegressionContext) -> float | None:
+    y_t = ctx.y_true.astype(float, copy=False)
+    y_p = ctx.y_pred.astype(float, copy=False)
+    return float(np.mean(y_p - y_t))
+
+
+_REG = (TaskType.REGRESSION, TaskType.TIME_SERIES_FORECASTING)
 
 BUILTIN_REGRESSION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], ...] = (
     (
@@ -335,6 +341,17 @@ BUILTIN_REGRESSION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], ...] 
             optional_inputs=("y_train",),
         ),
         _calc_mase,
+    ),
+    (
+        MetricDefinition(
+            metric_id="forecast_bias",
+            display_name="Forecast Bias",
+            description="Mean signed forecast error mean(y_pred - y_true).",
+            supported_tasks=_REG,
+            required_prediction_type=PredictionType.PREDICTIONS,
+            optimization_direction=OptimizationDirection.MINIMIZE,
+        ),
+        _calc_forecast_bias,
     ),
 )
 

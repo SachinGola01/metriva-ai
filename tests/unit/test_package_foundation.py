@@ -25,6 +25,7 @@ EXPECTED_SUBPACKAGES = (
     "security",
     "storage",
     "local_agent",
+    "universal",
 )
 
 

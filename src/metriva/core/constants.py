@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from metriva.core.enums import AuditModule, TaskType
+from metriva.core.enums import AuditModule, ModelDomain, TaskType
 
 DEFAULT_PROJECT_NAME: str = "MetrivaAI"
 DEFAULT_RANDOM_SEED: int = 42
@@ -127,13 +127,92 @@ CLUSTERING_METRICS: frozenset[str] = frozenset(
     }
 )
 
+OBJECT_DETECTION_METRICS: frozenset[str] = frozenset(
+    {
+        "f1",
+        "map",
+        "map_50",
+        "map_75",
+        "mean_iou",
+        "precision",
+        "recall",
+    }
+)
+
+TIME_SERIES_FORECASTING_METRICS: frozenset[str] = REGRESSION_METRICS | frozenset(
+    {"forecast_bias"}
+)
+
+TIME_SERIES_ANOMALY_METRICS: frozenset[str] = frozenset(
+    {
+        "accuracy",
+        "detection_delay",
+        "f1",
+        "false_positive_rate",
+        "precision",
+        "recall",
+    }
+)
+
+IMAGE_OR_NLP_CLASSIFICATION_METRICS: frozenset[str] = (
+    BINARY_CLASSIFICATION_METRICS | MULTICLASS_CLASSIFICATION_METRICS
+)
+
 CLASSIFICATION_TASKS: frozenset[TaskType] = frozenset(
     {
         TaskType.BINARY_CLASSIFICATION,
         TaskType.MULTICLASS_CLASSIFICATION,
         TaskType.MULTILABEL_CLASSIFICATION,
+        TaskType.IMAGE_CLASSIFICATION,
+        TaskType.TEXT_CLASSIFICATION,
+        TaskType.SENTIMENT_ANALYSIS,
     }
 )
+
+DOMAIN_TASK_MAP: dict[ModelDomain, frozenset[TaskType]] = {
+    ModelDomain.TABULAR: frozenset(
+        {
+            TaskType.BINARY_CLASSIFICATION,
+            TaskType.MULTICLASS_CLASSIFICATION,
+            TaskType.MULTILABEL_CLASSIFICATION,
+            TaskType.REGRESSION,
+            TaskType.CLUSTERING,
+        }
+    ),
+    ModelDomain.VISION: frozenset(
+        {
+            TaskType.IMAGE_CLASSIFICATION,
+            TaskType.OBJECT_DETECTION,
+        }
+    ),
+    ModelDomain.NLP: frozenset(
+        {
+            TaskType.TEXT_CLASSIFICATION,
+            TaskType.SENTIMENT_ANALYSIS,
+        }
+    ),
+    ModelDomain.TIME_SERIES: frozenset(
+        {
+            TaskType.TIME_SERIES_FORECASTING,
+            TaskType.TIME_SERIES_ANOMALY_DETECTION,
+        }
+    ),
+}
+
+DOMAIN_ALIASES: dict[str, ModelDomain] = {
+    "tabular": ModelDomain.TABULAR,
+    "table": ModelDomain.TABULAR,
+    "vision": ModelDomain.VISION,
+    "cv": ModelDomain.VISION,
+    "computer_vision": ModelDomain.VISION,
+    "image": ModelDomain.VISION,
+    "nlp": ModelDomain.NLP,
+    "text": ModelDomain.NLP,
+    "language": ModelDomain.NLP,
+    "time_series": ModelDomain.TIME_SERIES,
+    "timeseries": ModelDomain.TIME_SERIES,
+    "ts": ModelDomain.TIME_SERIES,
+}
 
 TASK_METRIC_MAP: dict[TaskType, frozenset[str]] = {
     TaskType.BINARY_CLASSIFICATION: BINARY_CLASSIFICATION_METRICS,
@@ -141,6 +220,12 @@ TASK_METRIC_MAP: dict[TaskType, frozenset[str]] = {
     TaskType.MULTILABEL_CLASSIFICATION: MULTILABEL_CLASSIFICATION_METRICS,
     TaskType.REGRESSION: REGRESSION_METRICS,
     TaskType.CLUSTERING: CLUSTERING_METRICS,
+    TaskType.IMAGE_CLASSIFICATION: IMAGE_OR_NLP_CLASSIFICATION_METRICS,
+    TaskType.OBJECT_DETECTION: OBJECT_DETECTION_METRICS,
+    TaskType.TEXT_CLASSIFICATION: IMAGE_OR_NLP_CLASSIFICATION_METRICS,
+    TaskType.SENTIMENT_ANALYSIS: IMAGE_OR_NLP_CLASSIFICATION_METRICS,
+    TaskType.TIME_SERIES_FORECASTING: TIME_SERIES_FORECASTING_METRICS,
+    TaskType.TIME_SERIES_ANOMALY_DETECTION: TIME_SERIES_ANOMALY_METRICS,
 }
 
 ALL_KNOWN_METRICS: frozenset[str] = frozenset().union(*TASK_METRIC_MAP.values())
@@ -151,6 +236,12 @@ DEFAULT_PRIMARY_METRIC_BY_TASK: dict[TaskType, str] = {
     TaskType.MULTILABEL_CLASSIFICATION: "f1_micro",
     TaskType.REGRESSION: "rmse",
     TaskType.CLUSTERING: "silhouette",
+    TaskType.IMAGE_CLASSIFICATION: "accuracy",
+    TaskType.OBJECT_DETECTION: "map",
+    TaskType.TEXT_CLASSIFICATION: "f1_macro",
+    TaskType.SENTIMENT_ANALYSIS: "f1_macro",
+    TaskType.TIME_SERIES_FORECASTING: "rmse",
+    TaskType.TIME_SERIES_ANOMALY_DETECTION: "f1",
 }
 
 TASK_TYPE_ALIASES: dict[str, TaskType] = {
@@ -158,6 +249,21 @@ TASK_TYPE_ALIASES: dict[str, TaskType] = {
     "binary": TaskType.BINARY_CLASSIFICATION,
     "multiclass": TaskType.MULTICLASS_CLASSIFICATION,
     "multilabel": TaskType.MULTILABEL_CLASSIFICATION,
+    "cv": TaskType.IMAGE_CLASSIFICATION,
+    "vision": TaskType.IMAGE_CLASSIFICATION,
+    "image_classification": TaskType.IMAGE_CLASSIFICATION,
+    "detection": TaskType.OBJECT_DETECTION,
+    "object_detection": TaskType.OBJECT_DETECTION,
+    "nlp": TaskType.TEXT_CLASSIFICATION,
+    "text_classification": TaskType.TEXT_CLASSIFICATION,
+    "sentiment": TaskType.SENTIMENT_ANALYSIS,
+    "sentiment_analysis": TaskType.SENTIMENT_ANALYSIS,
+    "forecasting": TaskType.TIME_SERIES_FORECASTING,
+    "time_series": TaskType.TIME_SERIES_FORECASTING,
+    "timeseries_forecasting": TaskType.TIME_SERIES_FORECASTING,
+    "anomaly": TaskType.TIME_SERIES_ANOMALY_DETECTION,
+    "anomaly_detection": TaskType.TIME_SERIES_ANOMALY_DETECTION,
+    "time_series_anomaly": TaskType.TIME_SERIES_ANOMALY_DETECTION,
 }
 
 REDACTED_PLACEHOLDER: str = "[REDACTED]"
@@ -188,12 +294,18 @@ __all__ = [
     "DEFAULT_PROJECT_NAME",
     "DEFAULT_RANDOM_SEED",
     "DEFAULT_REPORT_DIR",
+    "DOMAIN_ALIASES",
+    "DOMAIN_TASK_MAP",
     "ENV_PREFIX",
+    "IMAGE_OR_NLP_CLASSIFICATION_METRICS",
     "MULTICLASS_CLASSIFICATION_METRICS",
     "MULTILABEL_CLASSIFICATION_METRICS",
+    "OBJECT_DETECTION_METRICS",
     "REDACTED_PLACEHOLDER",
     "REGRESSION_METRICS",
     "SENSITIVE_KEY_FRAGMENTS",
     "TASK_METRIC_MAP",
     "TASK_TYPE_ALIASES",
+    "TIME_SERIES_ANOMALY_METRICS",
+    "TIME_SERIES_FORECASTING_METRICS",
 ]

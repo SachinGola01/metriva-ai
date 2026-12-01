@@ -154,7 +154,9 @@ result = client.analyze_generalization(
 ### 5.8 Unified Model Auditing, Interactive Dashboards & History
 
 - `run_advanced_testing(...) -> AdvancedTestingResult`: Coordinates quality, baseline evaluation, robustness, perturbation, drift, and explainability.
-- `audit_model(...) -> ModelAuditReport`: Produces a unified report combining `AuditResult`, `EvaluationResult`, `DataQualityResult`, `AdvancedTestingResult`, `AdvisorResult`, `ModelHealthResult`, and optional `DeploymentAssessmentResult` (`deployment_assessment`).
+- `audit_model(...) -> ModelAuditReport`: Produces a unified report combining `AuditResult`, `EvaluationResult`, `DataQualityResult`, `AdvancedTestingResult`, `UniversalDomainResult` (`universal_domain` for Vision/NLP/Time Series), `AdvisorResult`, `ModelHealthResult`, and optional `DeploymentAssessmentResult` (`deployment_assessment`).
+- `audit_universal_domain(model, X, y=None, *, domain=..., task_type=..., ...) -> UniversalDomainResult`: Runs domain-specific Vision (`image_classification`, `object_detection`), NLP (`text_classification`, `sentiment_analysis`), or Time Series (`time_series_forecasting`, `time_series_anomaly_detection`) quality, evaluation, and robustness audits cleanly through one Core Engine.
+- `run_adversarial_test(model, X, y=None, *, domain=..., epsilon=..., max_char_edits=...) -> AdversarialAssessmentReport`: Runs bounded empirical perturbation tests respecting budget limits with explicit `is_formal_certification=False`.
 - `assess_deployment(model, X, *, config=..., constraints=..., ...) -> DeploymentAssessmentResult`: Runs Phase 13 deployment readiness assessment (or reuses `benchmark_result=...`).
 - `report.show(...) -> ReportDashboard` and `client.show_report(report)`: Renders an interactive offline HTML5 dashboard cleanly without re-running underlying audits.
 - `report.export(path, format=...)` and `client.export_report(...)`: Export reports to `html`, `pdf` (optional `[reporting]` `reportlab`), `json`, `csv`, or `human`.

@@ -83,9 +83,18 @@ def _calc_balanced_accuracy(ctx: ClassificationContext) -> float | None:
     return float(_sklearn_metrics().balanced_accuracy_score(ctx.y_true, ctx.y_pred))
 
 
+def _is_binary_context(ctx: ClassificationContext) -> bool:
+    if ctx.task_type == TaskType.BINARY_CLASSIFICATION:
+        return True
+    if ctx.task_type in _DOMAIN_CLS:
+        labels = ctx.class_labels or list(np.unique(np.concatenate([ctx.y_true, ctx.y_pred])))
+        return len(labels) <= 2
+    return False
+
+
 def _calc_precision(ctx: ClassificationContext) -> float | None:
     skm = _sklearn_metrics()
-    if ctx.task_type == TaskType.BINARY_CLASSIFICATION:
+    if _is_binary_context(ctx):
         pos_label, _ = _resolve_binary_positive_index(
             ctx.y_true, ctx.class_labels, ctx.positive_label
         )
@@ -100,7 +109,7 @@ def _calc_precision(ctx: ClassificationContext) -> float | None:
 
 def _calc_recall(ctx: ClassificationContext) -> float | None:
     skm = _sklearn_metrics()
-    if ctx.task_type == TaskType.BINARY_CLASSIFICATION:
+    if _is_binary_context(ctx):
         pos_label, _ = _resolve_binary_positive_index(
             ctx.y_true, ctx.class_labels, ctx.positive_label
         )
@@ -113,7 +122,7 @@ def _calc_recall(ctx: ClassificationContext) -> float | None:
 
 def _calc_f1(ctx: ClassificationContext) -> float | None:
     skm = _sklearn_metrics()
-    if ctx.task_type == TaskType.BINARY_CLASSIFICATION:
+    if _is_binary_context(ctx):
         pos_label, _ = _resolve_binary_positive_index(
             ctx.y_true, ctx.class_labels, ctx.positive_label
         )
@@ -132,7 +141,7 @@ def _make_avg_scorer(metric_fn_name: str, average: str) -> MetricCalculator:
 
 
 def _calc_specificity(ctx: ClassificationContext) -> float | None:
-    if ctx.task_type != TaskType.BINARY_CLASSIFICATION:
+    if not _is_binary_context(ctx):
         _record_undefined(ctx, "specificity", "Specificity is defined only for binary tasks.")
         return None
     skm = _sklearn_metrics()
@@ -179,7 +188,7 @@ def _calc_cohen_kappa(ctx: ClassificationContext) -> float | None:
 
 def _calc_roc_auc(ctx: ClassificationContext) -> float | None:
     skm = _sklearn_metrics()
-    if ctx.task_type == TaskType.BINARY_CLASSIFICATION:
+    if _is_binary_context(ctx):
         pair = _binary_scores(ctx)
         if pair is None:
             _record_undefined(
@@ -316,14 +325,21 @@ def _calc_jaccard_micro(ctx: ClassificationContext) -> float | None:
     )
 
 
+_DOMAIN_CLS = (
+    TaskType.IMAGE_CLASSIFICATION,
+    TaskType.TEXT_CLASSIFICATION,
+    TaskType.SENTIMENT_ANALYSIS,
+)
 _BIN_MULTI = (
     TaskType.BINARY_CLASSIFICATION,
     TaskType.MULTICLASS_CLASSIFICATION,
+    *_DOMAIN_CLS,
 )
 _ALL_CLS = (
     TaskType.BINARY_CLASSIFICATION,
     TaskType.MULTICLASS_CLASSIFICATION,
     TaskType.MULTILABEL_CLASSIFICATION,
+    *_DOMAIN_CLS,
 )
 
 BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], ...] = (
@@ -519,7 +535,7 @@ BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], .
             metric_id="specificity",
             display_name="Specificity",
             description="True negative rate TN / (TN + FP) for binary classification.",
-            supported_tasks=(TaskType.BINARY_CLASSIFICATION,),
+            supported_tasks=(TaskType.BINARY_CLASSIFICATION, *_DOMAIN_CLS),
             required_prediction_type=PredictionType.PREDICTIONS,
             optimization_direction=OptimizationDirection.MAXIMIZE,
         ),
@@ -563,7 +579,7 @@ BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], .
             metric_id="roc_auc_ovr",
             display_name="ROC-AUC (OvR)",
             description="Multiclass One-vs-Rest macro ROC-AUC.",
-            supported_tasks=(TaskType.MULTICLASS_CLASSIFICATION,),
+            supported_tasks=(TaskType.MULTICLASS_CLASSIFICATION, *_DOMAIN_CLS),
             required_prediction_type=PredictionType.PROBABILITIES,
             optimization_direction=OptimizationDirection.MAXIMIZE,
         ),
@@ -574,7 +590,7 @@ BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], .
             metric_id="roc_auc_ovo",
             display_name="ROC-AUC (OvO)",
             description="Multiclass One-vs-One macro ROC-AUC.",
-            supported_tasks=(TaskType.MULTICLASS_CLASSIFICATION,),
+            supported_tasks=(TaskType.MULTICLASS_CLASSIFICATION, *_DOMAIN_CLS),
             required_prediction_type=PredictionType.PROBABILITIES,
             optimization_direction=OptimizationDirection.MAXIMIZE,
         ),
@@ -585,7 +601,7 @@ BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], .
             metric_id="pr_auc",
             display_name="PR-AUC",
             description="Area under the Precision-Recall curve (Average Precision).",
-            supported_tasks=(TaskType.BINARY_CLASSIFICATION,),
+            supported_tasks=(TaskType.BINARY_CLASSIFICATION, *_DOMAIN_CLS),
             required_prediction_type=PredictionType.PROBABILITIES,
             optimization_direction=OptimizationDirection.MAXIMIZE,
         ),
@@ -596,7 +612,7 @@ BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], .
             metric_id="average_precision",
             display_name="Average Precision",
             description="Precision-Recall average precision score.",
-            supported_tasks=(TaskType.BINARY_CLASSIFICATION,),
+            supported_tasks=(TaskType.BINARY_CLASSIFICATION, *_DOMAIN_CLS),
             required_prediction_type=PredictionType.PROBABILITIES,
             optimization_direction=OptimizationDirection.MAXIMIZE,
         ),
@@ -631,9 +647,10 @@ BUILTIN_CLASSIFICATION_SPECS: tuple[tuple[MetricDefinition, MetricCalculator], .
             description=(
                 "Fraction of samples where true label is among top-k predicted probabilities."
             ),
-            supported_tasks=(TaskType.MULTICLASS_CLASSIFICATION,),
+            supported_tasks=(TaskType.MULTICLASS_CLASSIFICATION, *_DOMAIN_CLS),
             required_prediction_type=PredictionType.PROBABILITIES,
             optimization_direction=OptimizationDirection.MAXIMIZE,
+            optional_inputs=("k",),
         ),
         _calc_top_k_accuracy,
     ),

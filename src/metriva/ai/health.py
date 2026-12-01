@@ -10,6 +10,7 @@ from metriva.ai.advisor import ImprovementAdvisorEngine
 from metriva.ai.config import AdvisorConfig, HealthScoreConfig, HealthStatus, HealthThresholds
 from metriva.ai.inputs import AuditBundle, normalize_audit_bundle
 from metriva.ai.results import AdvisorResult, HealthDimensionScore, ModelHealthResult
+from metriva.core.constants import CLASSIFICATION_TASKS
 from metriva.core.enums import AuditStatus, SeverityLevel, TaskType
 from metriva.generalization.config import GeneralizationDiagnosis
 
@@ -48,7 +49,38 @@ def _score_prediction_quality(
     cfg_weight: float,
 ) -> HealthDimensionScore:
     ev = bundle.evaluation
+    uv = bundle.universal
     if ev is None:
+        if uv is not None and uv.object_detection is not None:
+            od = uv.object_detection
+            sc = round(_clamp100(((od.map + od.f1) / 2.0) * 100.0), 2)
+            return HealthDimensionScore(
+                dimension="prediction_quality",
+                available=True,
+                score=sc,
+                status=classify_health_status(sc, cfg.thresholds),
+                configured_weight=cfg_weight,
+                effective_weight=cfg_weight,
+                weighted_contribution=None,
+                evidence=[f"mAP={od.map:.4f}", f"f1={od.f1:.4f}"],
+                explanation=f"Detection quality scored {sc:.1f}/100 from mAP and F1.",
+                normalization_method="Mean of detection mAP and F1 scaled to [0, 100].",
+            )
+        if uv is not None and uv.anomaly_evaluation is not None:
+            an = uv.anomaly_evaluation
+            sc = round(_clamp100(((an.f1 + (1.0 - an.false_positive_rate)) / 2.0) * 100.0), 2)
+            return HealthDimensionScore(
+                dimension="prediction_quality",
+                available=True,
+                score=sc,
+                status=classify_health_status(sc, cfg.thresholds),
+                configured_weight=cfg_weight,
+                effective_weight=cfg_weight,
+                weighted_contribution=None,
+                evidence=[f"f1={an.f1:.4f}", f"fpr={an.false_positive_rate:.4f}"],
+                explanation=f"Anomaly quality scored {sc:.1f}/100 from F1 and (1 - FPR).",
+                normalization_method="Mean of F1 and (1 - FPR) scaled to [0, 100].",
+            )
         return HealthDimensionScore(
             dimension="prediction_quality",
             available=False,
@@ -66,11 +98,17 @@ def _score_prediction_quality(
     components: list[float] = []
     used_names: list[str] = []
 
-    if ev.task_type in (TaskType.BINARY_CLASSIFICATION, TaskType.MULTICLASS_CLASSIFICATION):
+    if ev.task_type in (
+        TaskType.BINARY_CLASSIFICATION,
+        TaskType.MULTICLASS_CLASSIFICATION,
+        TaskType.IMAGE_CLASSIFICATION,
+        TaskType.TEXT_CLASSIFICATION,
+        TaskType.SENTIMENT_ANALYSIS,
+    ):
         cand_keys = (
             ("accuracy", "balanced_accuracy", "f1", "roc_auc")
             if ev.task_type == TaskType.BINARY_CLASSIFICATION
-            else ("accuracy", "balanced_accuracy", "f1_macro", "roc_auc_ovr")
+            else ("accuracy", "balanced_accuracy", "f1_macro", "f1", "roc_auc", "roc_auc_ovr")
         )
         for mid in cand_keys:
             val = metrics.get(mid)
@@ -91,7 +129,7 @@ def _score_prediction_quality(
             components.append(_clamp100((1.0 - hl) * 100.0))
             used_names.append(f"1-hamming_loss={1.0 - hl:.4f}")
         norm_desc = "Mean of bounded multilabel metrics and (1 - hamming_loss) scaled to [0, 100]."
-    elif ev.task_type == TaskType.REGRESSION:
+    elif ev.task_type in (TaskType.REGRESSION, TaskType.TIME_SERIES_FORECASTING):
         for mid in ("r2", "explained_variance"):
             val = metrics.get(mid)
             if val is not None:
@@ -101,9 +139,11 @@ def _score_prediction_quality(
             components.append(_clamp100((1.0 - min(1.0, max(0.0, mape))) * 100.0))
             used_names.append(f"mape={mape:.4f}")
         norm_desc = (
-            "Scale-free regression fit from clamped R² / explained_variance "
+            "Scale-free regression/forecast fit from clamped R² / explained_variance "
             "(and bounded 1-MAPE) on [0, 100]."
         )
+    elif ev.task_type in CLASSIFICATION_TASKS:
+        norm_desc = "Classification metrics scaled to [0, 100]."
     else:
         if (sil := metrics.get("silhouette")) is not None:
             components.append(_clamp100((sil + 1.0) * 50.0))
@@ -238,6 +278,73 @@ def _score_data_quality(
 ) -> HealthDimensionScore:
     dq = bundle.data_quality
     if dq is None:
+        uv = bundle.universal
+        if uv is not None and uv.image_quality is not None and uv.image_quality.total_samples > 0:
+            iq = uv.image_quality
+            valid_ratio = iq.valid_image_count / iq.total_samples
+            sc = round(_clamp100(valid_ratio * 100.0 - iq.invalid_bbox_count * 5.0), 2)
+            return HealthDimensionScore(
+                dimension="data_quality",
+                available=True,
+                score=sc,
+                status=classify_health_status(sc, cfg.thresholds),
+                configured_weight=cfg_weight,
+                effective_weight=cfg_weight,
+                weighted_contribution=None,
+                evidence=[f"valid_images={iq.valid_image_count}/{iq.total_samples}"],
+                explanation=f"Vision data quality scored {sc:.1f}/100.",
+                normalization_method="Valid image ratio minus annotation invalidity penalties.",
+            )
+        if uv is not None and uv.text_quality is not None and uv.text_quality.total_samples > 0:
+            tq = uv.text_quality
+            defect = tq.empty_text_count + tq.missing_text_count + tq.invalid_encoding_count
+            clean_ratio = max(0.0, (tq.total_samples - defect) / tq.total_samples)
+            leak_pen = 20.0 if tq.train_test_overlap_count > 0 else 0.0
+            sc = round(_clamp100(clean_ratio * 100.0 - leak_pen), 2)
+            return HealthDimensionScore(
+                dimension="data_quality",
+                available=True,
+                score=sc,
+                status=classify_health_status(sc, cfg.thresholds),
+                configured_weight=cfg_weight,
+                effective_weight=cfg_weight,
+                weighted_contribution=None,
+                evidence=[
+                    f"clean_ratio={clean_ratio:.3f}",
+                    f"overlap={tq.train_test_overlap_count}",
+                ],
+                explanation=f"NLP text quality scored {sc:.1f}/100.",
+                normalization_method="Clean text ratio minus train/test overlap penalty.",
+            )
+        if (
+            uv is not None
+            and uv.time_series_quality is not None
+            and uv.time_series_quality.observation_count > 0
+        ):
+            tsq = uv.time_series_quality
+            pen = (
+                tsq.out_of_order_count * 10.0
+                + tsq.gap_count * 5.0
+                + (25.0 if tsq.future_leakage_suspected else 0.0)
+            )
+            sc = round(_clamp100(100.0 - pen), 2)
+            return HealthDimensionScore(
+                dimension="data_quality",
+                available=True,
+                score=sc,
+                status=classify_health_status(sc, cfg.thresholds),
+                configured_weight=cfg_weight,
+                effective_weight=cfg_weight,
+                weighted_contribution=None,
+                evidence=[
+                    f"out_of_order={tsq.out_of_order_count}",
+                    f"future_leakage={tsq.future_leakage_suspected}",
+                ],
+                explanation=f"Time-series temporal quality scored {sc:.1f}/100.",
+                normalization_method=(
+                    "Temporal integrity score minus ordering/gap/leakage penalties."
+                ),
+            )
         return HealthDimensionScore(
             dimension="data_quality",
             available=False,
@@ -304,6 +411,19 @@ def _score_robustness(
             f"mean_label_flip_rate={pert.mean_label_flip_rate}",
         ]
         norm_desc = "PerturbationAnalysisReport.prediction_stability_score (0-100)."
+    elif bundle.universal is not None and any(
+        s.executed for s in bundle.universal.robustness_scenarios
+    ):
+        exec_sc = [s for s in bundle.universal.robustness_scenarios if s.executed]
+        cons_vals = [
+            float(s.prediction_consistency) * 100.0
+            if s.prediction_consistency is not None
+            else _clamp100(100.0 * (1.0 - min(1.0, float(s.relative_degradation or 0.0))))
+            for s in exec_sc
+        ]
+        score = round(_clamp100(float(sum(cons_vals) / len(cons_vals))), 2)
+        ev_list = [f"domain_scenarios={len(exec_sc)}", f"mean_resilience={score:.1f}/100"]
+        norm_desc = "Mean prediction consistency / bounded stability across domain scenarios."
     else:
         return HealthDimensionScore(
             dimension="robustness",
@@ -569,6 +689,7 @@ class ModelHealthEngine:
         explainability: Any = None,
         benchmark: Any = None,
         comparison: Any = None,
+        universal: Any = None,
         advanced_testing: Any = None,
         advisor_result: AdvisorResult | None = None,
         config: HealthScoreConfig | None = None,
@@ -589,6 +710,7 @@ class ModelHealthEngine:
             explainability=explainability,
             benchmark=benchmark,
             comparison=comparison,
+            universal=universal,
             advanced_testing=advanced_testing,
         )
 
@@ -604,6 +726,7 @@ class ModelHealthEngine:
             explainability=bundle.explainability,
             benchmark=bundle.benchmark,
             comparison=bundle.comparison,
+            universal=bundle.universal,
             advanced_testing=bundle.advanced_testing,
             config=AdvisorConfig(max_recommendations=10),
         )

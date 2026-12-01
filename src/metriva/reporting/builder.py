@@ -36,6 +36,7 @@ from metriva.reporting.schemas import (
 )
 from metriva.reporting.serializers import payload_to_dict, redact_sensitive_data
 from metriva.robustness.results import PerturbationAnalysisReport, RobustnessResult
+from metriva.universal.results import UniversalDomainResult
 
 _CLASSIFICATION_METRIC_ORDER: tuple[str, ...] = (
     "accuracy",
@@ -146,12 +147,24 @@ def _extract_meta_scalars(report: Any, bundle: AuditBundle) -> dict[str, Any]:
             audit_ts = bundle.generalization.analyzed_at
     elif bundle.data_quality is not None and audit_ts is None:
         audit_ts = bundle.data_quality.audited_at
+    elif bundle.universal is not None:
+        if audit_ts is None:
+            audit_ts = bundle.universal.audited_at
+        if task_type == "unknown" and bundle.universal.task_type is not None:
+            task_type = bundle.universal.task_type.value
+        if framework == "unknown":
+            framework = bundle.universal.framework
 
     return {
         "audit_id": audit_id,
         "audit_timestamp": audit_ts,
         "framework": framework,
         "task_type": task_type,
+        "domain": (
+            bundle.universal.domain.value
+            if bundle.universal is not None
+            else "tabular"
+        ),
         "model_name": bundle.model_name or "Unnamed Model",
     }
 
@@ -1551,6 +1564,7 @@ class ReportBuilder:
         explainability: ExplainabilityResult | None = None,
         benchmark: Any = None,
         deployment: DeploymentAssessmentResult | None = None,
+        universal: UniversalDomainResult | None = None,
         advisor: AdvisorResult | None = None,
         health: ModelHealthResult | None = None,
         config: ReportConfig | None = None,
@@ -1576,12 +1590,23 @@ class ReportBuilder:
             if deployment is not None
             else getattr(payload, "deployment_assessment", None)
         )
+        pre_univ: UniversalDomainResult | None = (
+            universal
+            if universal is not None
+            else (
+                payload
+                if isinstance(payload, UniversalDomainResult)
+                else getattr(payload, "universal_domain", None)
+            )
+        )
         pre_adv: AdvisorResult | None = advisor or getattr(payload, "advisor", None)
         pre_health: ModelHealthResult | None = health or getattr(payload, "health", None)
 
         if isinstance(payload, DeploymentAssessmentResult) and pre_dep is None:
             pre_dep = payload
             payload_arg: Any = None
+        elif isinstance(payload, UniversalDomainResult):
+            payload_arg = payload
         elif isinstance(payload, AdvisorResult) and pre_adv is None:
             pre_adv = payload
             payload_arg = None
@@ -1627,6 +1652,7 @@ class ReportBuilder:
                 drift=drift,
                 explainability=explainability,
                 benchmark=pre_bench,
+                universal=pre_univ,
             )
         except Exception:
             if pre_dep is not None and payload_arg is None:
@@ -1663,6 +1689,7 @@ class ReportBuilder:
                 explainability=bundle.explainability,
                 benchmark=bundle.benchmark,
                 advanced_testing=bundle.advanced_testing,
+                universal=bundle.universal,
             )
 
         if (
@@ -1685,6 +1712,7 @@ class ReportBuilder:
                 explainability=bundle.explainability,
                 benchmark=bundle.benchmark,
                 advanced_testing=bundle.advanced_testing,
+                universal=bundle.universal,
                 advisor_result=resolved_advisor,
             )
 
@@ -1715,6 +1743,7 @@ class ReportBuilder:
             audit_id=meta_scalars["audit_id"],
             audit_timestamp=meta_scalars["audit_timestamp"],
             task_type=meta_scalars["task_type"],
+            domain=meta_scalars["domain"],
             framework=meta_scalars["framework"],
             overall_health_score=resolved_health.overall_score,
             health_status=resolved_health.status.value,
@@ -1792,6 +1821,15 @@ class ReportBuilder:
             explainability=xai_sec,
             advisor=adv_sec,
             deployment=dep_sec,
+            universal=(
+                pre_univ.model_dump(mode="json")
+                if pre_univ is not None
+                else (
+                    bundle.universal.model_dump(mode="json")
+                    if bundle.universal is not None
+                    else {}
+                )
+            ),
             limitations=lim_sec,
             visualizations=charts,
             source_payload=safe_source,

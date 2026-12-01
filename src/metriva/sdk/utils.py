@@ -19,6 +19,12 @@ _DEFAULT_METRIC_BY_TASK: dict[TaskType, str] = {
     TaskType.MULTILABEL_CLASSIFICATION: "f1_samples",
     TaskType.REGRESSION: "rmse",
     TaskType.CLUSTERING: "silhouette",
+    TaskType.IMAGE_CLASSIFICATION: "accuracy",
+    TaskType.OBJECT_DETECTION: "map",
+    TaskType.TEXT_CLASSIFICATION: "f1_macro",
+    TaskType.SENTIMENT_ANALYSIS: "f1_macro",
+    TaskType.TIME_SERIES_FORECASTING: "rmse",
+    TaskType.TIME_SERIES_ANOMALY_DETECTION: "f1",
 }
 
 _OPTIONAL_PACKAGES: tuple[str, ...] = (

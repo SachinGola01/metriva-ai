@@ -36,6 +36,7 @@ from metriva.robustness import (
     PerturbationAnalysisReport,
     RobustnessResult,
 )
+from metriva.universal import AdversarialAssessmentReport, UniversalDomainResult
 
 if TYPE_CHECKING:
     from metriva.reporting import (
@@ -60,6 +61,7 @@ class ModelAuditReport(MetrivaDomainModel):
     generalization: GeneralizationResult | None = None
     benchmark: ModelBenchmarkResult | None = None
     deployment_assessment: DeploymentAssessmentResult | None = None
+    universal_domain: UniversalDomainResult | None = None
     advisor: AdvisorResult | None = None
     health: ModelHealthResult | None = None
     advanced_testing: AdvancedTestingResult | None = None
@@ -244,8 +246,23 @@ def summarize_result(result: Any) -> str:
             f"executed={result.executed} | batch_size={result.batch_size}"
         )
 
-    if isinstance(result, (AdvisorResult, DeploymentAssessmentResult, ModelHealthResult)):
+    if isinstance(
+        result,
+        (
+            AdvisorResult,
+            DeploymentAssessmentResult,
+            ModelHealthResult,
+            UniversalDomainResult,
+        ),
+    ):
         return result.summary()
+
+    if isinstance(result, AdversarialAssessmentReport):
+        return (
+            f"AdversarialAssessmentReport | domain={result.domain.value} | "
+            f"regime={result.regime.value} | max_flip={result.max_flip_rate} | "
+            f"certified={result.is_formal_certification}"
+        )
 
     if isinstance(result, ModelAuditReport):
         lines = [

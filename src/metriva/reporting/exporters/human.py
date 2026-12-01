@@ -20,7 +20,8 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
         lines.append(f"MetrivaAI Audit Report — {ex.get('model_name')}")
         lines.append(
             f"  Health: {score_str} ({str(ex.get('health_status', 'inconclusive')).upper()}) | "
-            f"Coverage: {cov:.0f}% | Task: {ex.get('task_type')} | Framework: {ex.get('framework')}"
+            f"Coverage: {cov:.0f}% | Domain: {ex.get('domain', 'tabular')} | "
+            f"Task: {ex.get('task_type')} | Framework: {ex.get('framework')}"
         )
         lines.append(f"  Readiness: {ex.get('deployment_readiness')}")
         metrics = (data.get("performance") or {}).get("metrics") or {}
@@ -30,6 +31,12 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
                 for k, v in list(metrics.items())[:6]
             )
             lines.append(f"  Performance: {top_m}")
+        univ = data.get("universal") or {}
+        if isinstance(univ, dict) and univ:
+            lines.append(
+                f"  Universal Domain: {univ.get('domain')} | "
+                f"Scenarios: {len(univ.get('robustness_scenarios') or [])}"
+            )
         recs = (data.get("advisor") or {}).get("recommendations") or []
         if recs:
             lines.append(f"  Recommendations ({len(recs)}):")
@@ -38,6 +45,37 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
                     lines.append(
                         f"    - [{str(rec.get('priority', 'medium')).upper()}] {rec.get('title')}"
                     )
+        return "\n".join(lines)
+
+    if "domain" in data and "task_type" in data and "robustness_scenarios" in data:
+        lines.append(
+            f"MetrivaAI Universal Domain Audit [{data.get('domain')} / {data.get('task_type')}]"
+        )
+        if data.get("top_k_accuracy") is not None:
+            lines.append(f"  Top-k Accuracy: {data.get('top_k_accuracy'):.4f}")
+        det = data.get("object_detection")
+        if isinstance(det, dict):
+            lines.append(
+                f"  Object Detection: mAP={det.get('map')}, mAP@50={det.get('map_50')}, "
+                f"F1={det.get('f1')}"
+            )
+        an = data.get("anomaly_evaluation")
+        if isinstance(an, dict):
+            lines.append(
+                f"  Anomaly Detection: Precision={an.get('precision')}, "
+                f"Recall={an.get('recall')}, F1={an.get('f1')}, FPR={an.get('false_positive_rate')}"
+            )
+        if data.get("robustness_scenarios"):
+            lines.append(
+                f"  Robustness Scenarios: {len(data.get('robustness_scenarios') or [])}"
+            )
+        adv = data.get("adversarial")
+        if isinstance(adv, dict):
+            lines.append(
+                f"  Adversarial ({adv.get('regime')}): "
+                f"worst_case_degradation={adv.get('worst_case_degradation')} "
+                f"[formal_certification={adv.get('is_formal_certification')}]"
+            )
         return "\n".join(lines)
 
     if "metrics" in data and "task_type" in data and "sample_count" in data:

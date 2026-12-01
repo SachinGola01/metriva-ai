@@ -258,6 +258,43 @@ _ACTION_CATALOG: dict[str, _ActionTemplate] = {
         expected_benefit="Achieves full audit coverage across all quality/risk checks.",
         difficulty=ImplementationDifficulty.LOW,
     ),
+    "ACT_FIX_DOMAIN_DATA_QUALITY": _ActionTemplate(
+        rule_id="ACT_FIX_DOMAIN_DATA_QUALITY",
+        title="Clean corrupted, empty, duplicate, or invalid domain samples/annotations",
+        description=(
+            "Domain-specific dataset defects degrade model reliability and split integrity."
+        ),
+        suggested_action=(
+            "Filter unreadable images/empty texts, repair invalid bounding boxes, remove exact "
+            "duplicates across train/test splits, and re-run Metriva audit."
+        ),
+        expected_benefit="Eliminates corrupt-sample errors and text/image leakage risks.",
+        difficulty=ImplementationDifficulty.MEDIUM,
+    ),
+    "ACT_FIX_TEMPORAL_ORDER_AND_LEAKAGE": _ActionTemplate(
+        rule_id="ACT_FIX_TEMPORAL_ORDER_AND_LEAKAGE",
+        title="Enforce chronological time-series ordering and eliminate future leakage",
+        description="Out-of-order observations or overlapping splits invalidate forecast accuracy.",
+        suggested_action=(
+            "Sort observations chronologically by timestamp, handle missing/irregular intervals "
+            "explicitly, and verify strict train-before-test split cutoff."
+        ),
+        expected_benefit="Prevents lookahead leakage and restores trustworthy forecast estimates.",
+        difficulty=ImplementationDifficulty.HIGH,
+    ),
+    "ACT_IMPROVE_DOMAIN_ROBUSTNESS": _ActionTemplate(
+        rule_id="ACT_IMPROVE_DOMAIN_ROBUSTNESS",
+        title="Improve model resilience under domain-specific perturbations",
+        description=(
+            "Domain robustness or bounded adversarial probes show elevated prediction flips."
+        ),
+        suggested_action=(
+            "Augment training with realistic domain variations (photometric/blur, lexical casing, "
+            "or temporal noise/spikes) while verifying label validity."
+        ),
+        expected_benefit="Lowers flip rates and stabilizes predictions under realistic shifts.",
+        difficulty=ImplementationDifficulty.MEDIUM,
+    ),
 }
 
 
@@ -350,6 +387,7 @@ class ImprovementAdvisorEngine:
         explainability: Any = None,
         benchmark: Any = None,
         comparison: Any = None,
+        universal: Any = None,
         advanced_testing: Any = None,
         config: AdvisorConfig | None = None,
     ) -> AdvisorResult:
@@ -369,6 +407,7 @@ class ImprovementAdvisorEngine:
             explainability=explainability,
             benchmark=benchmark,
             comparison=comparison,
+            universal=universal,
             advanced_testing=advanced_testing,
         )
 

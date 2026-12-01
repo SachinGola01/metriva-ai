@@ -11,10 +11,12 @@ from pathlib import Path
 from metriva.core.constants import (
     ALL_KNOWN_METRICS,
     CLASSIFICATION_TASKS,
+    DOMAIN_ALIASES,
+    DOMAIN_TASK_MAP,
     TASK_METRIC_MAP,
     TASK_TYPE_ALIASES,
 )
-from metriva.core.enums import AuditModule, TaskType
+from metriva.core.enums import AuditModule, ModelDomain, TaskType
 from metriva.core.exceptions import ValidationError
 
 
@@ -121,6 +123,37 @@ def validate_path(
             context={"field": field_name, "path": str(normalized)},
         )
     return normalized
+
+
+def normalize_model_domain(value: ModelDomain | str) -> ModelDomain:
+    """Normalize a ModelDomain enum, string, or alias."""
+    if isinstance(value, ModelDomain):
+        return value
+    if not isinstance(value, str):
+        raise ValidationError(
+            f"Domain must be a ModelDomain or string (got {type(value).__name__}).",
+            context={"field": "domain"},
+        )
+    normalized = value.strip().lower().replace("-", "_").replace(" ", "_")
+    if normalized in DOMAIN_ALIASES:
+        return DOMAIN_ALIASES[normalized]
+    try:
+        return ModelDomain(normalized)
+    except ValueError as exc:
+        supported = ", ".join(item.value for item in ModelDomain)
+        raise ValidationError(
+            f"Unsupported model domain '{value}'. Expected one of: {supported}.",
+            context={"field": "domain", "value": value},
+            cause=exc,
+        ) from exc
+
+
+def infer_domain_from_task(task_type: TaskType) -> ModelDomain:
+    """Return canonical ModelDomain owning a TaskType."""
+    for domain, tasks in DOMAIN_TASK_MAP.items():
+        if task_type in tasks:
+            return domain
+    return ModelDomain.TABULAR
 
 
 def normalize_task_type(value: TaskType | str) -> TaskType:

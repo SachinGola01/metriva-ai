@@ -37,6 +37,7 @@ class ModelCapabilities(MetrivaDomainModel):
     batch_inference: bool | None = None
     serialization: bool | None = None
     native_loading: bool | None = None
+    supported_domains: tuple[str, ...] = ()
     custom_capabilities: dict[str, bool | None] = Field(default_factory=dict)
     capability_notes: dict[str, str] = Field(default_factory=dict)
 

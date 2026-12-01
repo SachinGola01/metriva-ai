@@ -1181,6 +1181,169 @@ def _detect_explainability_and_deployment_issues(
     return out
 
 
+def _detect_universal_domain_issues(bundle: AuditBundle) -> list[IssueBlueprint]:
+    out: list[IssueBlueprint] = []
+    uv = bundle.universal
+    if uv is None:
+        return out
+
+    if uv.image_quality is not None and uv.image_quality.issues:
+        bad_cnt = (
+            uv.image_quality.missing_file_count
+            + uv.image_quality.corrupted_image_count
+            + uv.image_quality.invalid_bbox_count
+        )
+        sev = SeverityLevel.HIGH if bad_cnt > 0 else SeverityLevel.MEDIUM
+        out.append(
+            IssueBlueprint(
+                issue=DetectedIssue(
+                    issue_id="ISS_UV_IMAGE_QUALITY",
+                    category=IssueCategory.DATA_QUALITY,
+                    title="Computer vision dataset/annotation quality defects detected",
+                    description=" ".join(uv.image_quality.issues[:3]),
+                    severity=sev,
+                    observed_evidence=[
+                        EvidenceItem(
+                            source_engine="universal_vision",
+                            metric_or_field="image_quality.issues",
+                            observed_value=len(uv.image_quality.issues),
+                            summary=uv.image_quality.issues[0],
+                        )
+                    ],
+                    possible_explanations=[
+                        "Missing/corrupted images, mismatched channels, or invalid boxes."
+                    ],
+                    root_causes=[],
+                    evidence_strength=_strength_for_severity(sev),
+                    source_engine="universal",
+                    related_metric_or_finding="image_quality",
+                ),
+                action_rule_ids=["ACT_FIX_DOMAIN_DATA_QUALITY"],
+            )
+        )
+
+    if uv.text_quality is not None and uv.text_quality.issues:
+        leak = uv.text_quality.train_test_overlap_count > 0
+        sev = SeverityLevel.CRITICAL if leak else SeverityLevel.MEDIUM
+        out.append(
+            IssueBlueprint(
+                issue=DetectedIssue(
+                    issue_id="ISS_UV_TEXT_QUALITY",
+                    category=IssueCategory.DATA_LEAKAGE if leak else IssueCategory.DATA_QUALITY,
+                    title=(
+                        "NLP train/test text leakage detected"
+                        if leak
+                        else "NLP text quality defects detected"
+                    ),
+                    description=" ".join(uv.text_quality.issues[:3]),
+                    severity=sev,
+                    observed_evidence=[
+                        EvidenceItem(
+                            source_engine="universal_nlp",
+                            metric_or_field="text_quality.train_test_overlap_count",
+                            observed_value=uv.text_quality.train_test_overlap_count,
+                            summary=uv.text_quality.issues[0],
+                        )
+                    ],
+                    possible_explanations=[
+                        "Duplicate/overlapping texts or empty/malformed text records."
+                    ],
+                    root_causes=[],
+                    evidence_strength=_strength_for_severity(sev),
+                    source_engine="universal",
+                    related_metric_or_finding="text_quality",
+                ),
+                action_rule_ids=["ACT_FIX_DOMAIN_DATA_QUALITY"],
+            )
+        )
+
+    if uv.time_series_quality is not None and uv.time_series_quality.issues:
+        tsq = uv.time_series_quality
+        leak_or_order = tsq.future_leakage_suspected or tsq.out_of_order_count > 0
+        sev = SeverityLevel.CRITICAL if tsq.future_leakage_suspected else (
+            SeverityLevel.HIGH if tsq.out_of_order_count > 0 else SeverityLevel.MEDIUM
+        )
+        out.append(
+            IssueBlueprint(
+                issue=DetectedIssue(
+                    issue_id="ISS_UV_TS_QUALITY",
+                    category=(
+                        IssueCategory.DATA_LEAKAGE
+                        if leak_or_order
+                        else IssueCategory.DATA_QUALITY
+                    ),
+                    title="Time-series ordering, timestamp, or leakage defects detected",
+                    description=" ".join(tsq.issues[:3]),
+                    severity=sev,
+                    observed_evidence=[
+                        EvidenceItem(
+                            source_engine="universal_time_series",
+                            metric_or_field="time_series_quality",
+                            observed_value=tsq.out_of_order_count + tsq.gap_count,
+                            summary=tsq.issues[0],
+                        )
+                    ],
+                    possible_explanations=[
+                        "Unsorted timestamps, missing intervals, or future-to-past split overlap."
+                    ],
+                    root_causes=[],
+                    evidence_strength=_strength_for_severity(sev),
+                    source_engine="universal",
+                    related_metric_or_finding="time_series_quality",
+                ),
+                action_rule_ids=["ACT_FIX_TEMPORAL_ORDER_AND_LEAKAGE"],
+            )
+        )
+
+    high_flip = [
+        sc
+        for sc in uv.robustness_scenarios
+        if sc.executed and sc.prediction_flip_rate is not None and sc.prediction_flip_rate >= 0.25
+    ]
+    if high_flip or (
+        uv.adversarial is not None
+        and uv.adversarial.max_flip_rate is not None
+        and uv.adversarial.max_flip_rate >= 0.25
+    ):
+        flip_val = (
+            uv.adversarial.max_flip_rate
+            if (uv.adversarial is not None and uv.adversarial.max_flip_rate is not None)
+            else max(sc.prediction_flip_rate or 0.0 for sc in high_flip)
+        )
+        out.append(
+            IssueBlueprint(
+                issue=DetectedIssue(
+                    issue_id="ISS_UV_DOMAIN_ROBUSTNESS",
+                    category=IssueCategory.ROBUSTNESS,
+                    title=f"Elevated prediction sensitivity under {uv.domain.value} perturbations",
+                    description=(
+                        f"Max prediction flip rate reached {flip_val:.3f} across domain "
+                        "robustness/adversarial probes."
+                    ),
+                    severity=SeverityLevel.HIGH,
+                    observed_evidence=[
+                        EvidenceItem(
+                            source_engine="universal",
+                            metric_or_field="max_flip_rate",
+                            observed_value=round(flip_val, 4),
+                            summary=f"max_flip_rate={flip_val:.3f}",
+                        )
+                    ],
+                    possible_explanations=[
+                        "Model decision boundaries are sensitive to realistic domain perturbations."
+                    ],
+                    root_causes=[],
+                    evidence_strength=EvidenceStrength.HIGH,
+                    source_engine="universal",
+                    related_metric_or_finding="domain_robustness",
+                ),
+                action_rule_ids=["ACT_IMPROVE_DOMAIN_ROBUSTNESS"],
+            )
+        )
+
+    return out
+
+
 def detect_issues(bundle: AuditBundle, cfg: AdvisorConfig) -> list[IssueBlueprint]:
     """Run all evidence-based issue detection rules against normalized audit results."""
     return [
@@ -1190,6 +1353,7 @@ def detect_issues(bundle: AuditBundle, cfg: AdvisorConfig) -> list[IssueBlueprin
         *_detect_robustness_issues(bundle, cfg),
         *_detect_drift_issues(bundle, cfg),
         *_detect_explainability_and_deployment_issues(bundle, cfg),
+        *_detect_universal_domain_issues(bundle),
     ]
 
 

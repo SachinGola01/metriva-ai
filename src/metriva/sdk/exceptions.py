@@ -29,6 +29,11 @@ from metriva.drift import DriftDetectionError
 from metriva.explainability import ExplainabilityError
 from metriva.generalization import GeneralizationError
 from metriva.robustness import PerturbationError, RobustnessError
+from metriva.universal import (
+    AdversarialBudgetError,
+    DomainValidationError,
+    UniversalDomainError,
+)
 
 
 class SDKError(MetrivaError):
@@ -47,6 +52,7 @@ __all__ = [
     "AdapterDetectionError",
     "AdapterError",
     "AdvancedTestingError",
+    "AdversarialBudgetError",
     "AdvisorError",
     "BenchmarkError",
     "ComparisonError",
@@ -54,6 +60,7 @@ __all__ = [
     "DataQualityError",
     "DatasetError",
     "DeploymentAssessmentError",
+    "DomainValidationError",
     "DriftDetectionError",
     "EvaluationError",
     "ExplainabilityError",
@@ -70,6 +77,7 @@ __all__ = [
     "SDKError",
     "SecurityError",
     "SerializationError",
+    "UniversalDomainError",
     "UnsupportedModelError",
     "ValidationError",
 ]

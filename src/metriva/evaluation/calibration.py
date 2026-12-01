@@ -175,7 +175,16 @@ def evaluate_probabilities(
     labels_list = list(class_labels) if class_labels else []
     warnings: list[str] = []
 
-    if task_type == TaskType.BINARY_CLASSIFICATION:
+    domain_cls = (
+        TaskType.IMAGE_CLASSIFICATION,
+        TaskType.TEXT_CLASSIFICATION,
+        TaskType.SENTIMENT_ANALYSIS,
+    )
+    inferred_binary = task_type in domain_cls and (
+        validated.ndim == 1
+        or (validated.ndim == 2 and validated.shape[1] <= 2)
+    )
+    if task_type == TaskType.BINARY_CLASSIFICATION or inferred_binary:
         pos_label, pos_col = _resolve_binary_positive_index(y_true, labels_list, positive_label)
         if validated.ndim == 1:
             p_pos = validated
@@ -245,7 +254,9 @@ def evaluate_probabilities(
             warnings=warnings,
         )
 
-    if task_type == TaskType.MULTICLASS_CLASSIFICATION:
+    if task_type == TaskType.MULTICLASS_CLASSIFICATION or (
+        task_type in domain_cls and validated.ndim == 2 and validated.shape[1] > 2
+    ):
         if validated.ndim != 2 or validated.shape[1] < 2:
             raise EvaluationError(
                 f"Multiclass probability evaluation requires a 2D array with >= 2 columns, "
