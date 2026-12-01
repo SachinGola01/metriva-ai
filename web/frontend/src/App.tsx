@@ -152,9 +152,14 @@ export const App: React.FC = () => {
       setActiveTab("results");
       return;
     }
-    const rec = await api.getAudit(auditId);
-    setSelectedAudit(rec);
-    setActiveTab("results");
+    try {
+      const rec = await api.getAudit(auditId);
+      setSelectedAudit(rec);
+      setError(null);
+      setActiveTab("results");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
@@ -220,6 +225,12 @@ export const App: React.FC = () => {
           )}
         </header>
 
+        {error && activeTab !== "dashboard" && (
+          <div className="mb-4 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+            Backend connection / API error: {error}
+          </div>
+        )}
+
         {activeTab === "dashboard" && (
           <DashboardPage
             data={dashboard}
@@ -265,10 +276,15 @@ export const App: React.FC = () => {
             audit={selectedAudit}
             demoMode={demoMode}
             onCancel={async (id) => {
-              await api.cancelAudit(id);
-              const fresh = await api.getAudit(id);
-              setSelectedAudit(fresh);
-              loadAll();
+              try {
+                await api.cancelAudit(id);
+                const fresh = await api.getAudit(id);
+                setSelectedAudit(fresh);
+                setError(null);
+                loadAll();
+              } catch (err) {
+                setError(err instanceof Error ? err.message : String(err));
+              }
             }}
           />
         )}

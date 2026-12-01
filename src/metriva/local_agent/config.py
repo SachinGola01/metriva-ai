@@ -23,6 +23,9 @@ class LocalAgentConfig(MetrivaDomainModel):
     port: int = Field(default=8765, ge=1, le=65535)
     allow_non_loopback: bool = False
     approved_directories: list[Path] = Field(default_factory=lambda: [Path.cwd().resolve()])
+    allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "[::1]", "testserver"]
+    )
     allowed_origins: list[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS))
     token_ttl_seconds: int = Field(default=3600, ge=30, le=86400)
     max_workers: int = Field(default=2, ge=1, le=8)

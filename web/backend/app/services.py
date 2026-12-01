@@ -22,7 +22,7 @@ from metriva.core.exceptions import (
     SecurityError,
     ValidationError,
 )
-from metriva.core.logging import get_logger
+from metriva.core.logging import get_logger, redact_sensitive_text
 from metriva.deployment import DeploymentConfig
 from metriva.local_agent import (
     AgentAuditSubmitRequest,
@@ -93,13 +93,17 @@ class WebPlatformService:
         )
         self._lock = threading.Lock()
         self._cancel_events: dict[str, threading.Event] = {}
+        self._closed = False
 
     def shutdown(self) -> None:
-        """Cleanly terminate background workers and close SQLite connection."""
+        """Cleanly terminate background workers and close SQLite connection idempotently."""
+        if self._closed:
+            return
         self._server_pool.shutdown(wait=True, cancel_futures=False)
         close_fn = getattr(self.repo, "close", None)
         if callable(close_fn):
             close_fn()
+        self._closed = True
 
     # -------------------------------------------------------------- Health/Meta
     def health_payload(self) -> dict[str, Any]:
@@ -166,7 +170,8 @@ class WebPlatformService:
                 )
                 if resp.status_code >= 400:
                     raise SecurityError(
-                        f"Local Agent pairing failed ({resp.status_code}): {resp.text}"
+                        f"Local Agent pairing failed ({resp.status_code}): "
+                        f"{redact_sensitive_text(resp.text)}"
                     )
                 pdata = resp.json()
                 resolved_agent_id = pdata["agent_id"]
@@ -277,7 +282,11 @@ class WebPlatformService:
                         expect_file=True,
                         field_name="local_path",
                     )
-                    res_insp = inspect_and_authorize_artifact(scoped, trust_model=True)
+                    res_insp = inspect_and_authorize_artifact(
+                scoped,
+                trust_model=True,
+                max_size_bytes=self.settings.max_upload_size_mb * 1024 * 1024,
+            )
                     inspected = payload_to_dict(res_insp)
                     inspected["resolved_path"] = str(scoped)
                 else:
@@ -293,7 +302,11 @@ class WebPlatformService:
                 expect_file=True,
                 field_name="local_path",
             )
-            res_insp = inspect_and_authorize_artifact(scoped, trust_model=True)
+            res_insp = inspect_and_authorize_artifact(
+                scoped,
+                trust_model=True,
+                max_size_bytes=self.settings.max_upload_size_mb * 1024 * 1024,
+            )
             inspected = payload_to_dict(res_insp)
             inspected["resolved_path"] = str(scoped)
 
@@ -333,15 +346,29 @@ class WebPlatformService:
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest_path = dest_dir / f"{uuid4().hex[:8]}_{safe_name}"
         dest_path.write_bytes(content)
-        return self.register_model(
-            CreateModelRequest(
-                name=Path(safe_name).stem,
-                domain=domain,
-                local_path=str(dest_path),
-                execution_mode=WebExecutionMode.SERVER,
-                trust_model=trust_model,
+        try:
+            return self.register_model(
+                CreateModelRequest(
+                    name=Path(safe_name).stem,
+                    domain=domain,
+                    local_path=str(dest_path),
+                    execution_mode=WebExecutionMode.SERVER,
+                    trust_model=trust_model,
+                )
             )
-        )
+        except Exception:
+            dest_path.unlink(missing_ok=True)
+            raise
+
+    def delete_model(self, model_id: str) -> bool:
+        """Delete registered model metadata and remove server-uploaded copy if applicable."""
+        existing = self.repo.get_model(model_id)
+        if existing is None:
+            return False
+        deleted = self.repo.delete_model(model_id)
+        if deleted and existing.execution_mode == WebExecutionMode.SERVER and existing.local_path:
+            self._remove_scoped_upload(existing.local_path)
+        return deleted
 
     # --------------------------------------------------------- Datasets CRUD
     def register_dataset(self, req: CreateDatasetRequest) -> RegisteredDatasetRecord:
@@ -460,17 +487,46 @@ class WebPlatformService:
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest_path = dest_dir / f"{uuid4().hex[:8]}_{safe_name}"
         dest_path.write_bytes(content)
-        return self.register_dataset(
-            CreateDatasetRequest(
-                name=Path(safe_name).name,
-                domain=domain,
-                local_path=str(dest_path),
-                execution_mode=WebExecutionMode.SERVER,
-                target_column=target_column,
-                timestamp_column=timestamp_column,
-                text_column=text_column,
+        try:
+            return self.register_dataset(
+                CreateDatasetRequest(
+                    name=Path(safe_name).name,
+                    domain=domain,
+                    local_path=str(dest_path),
+                    execution_mode=WebExecutionMode.SERVER,
+                    target_column=target_column,
+                    timestamp_column=timestamp_column,
+                    text_column=text_column,
+                )
             )
-        )
+        except Exception:
+            dest_path.unlink(missing_ok=True)
+            raise
+
+    def delete_dataset(self, dataset_id: str) -> bool:
+        """Delete registered dataset metadata and remove server-uploaded copy if applicable."""
+        existing = self.repo.get_dataset(dataset_id)
+        if existing is None:
+            return False
+        deleted = self.repo.delete_dataset(dataset_id)
+        if deleted and existing.execution_mode == WebExecutionMode.SERVER and existing.local_path:
+            self._remove_scoped_upload(existing.local_path)
+        return deleted
+
+    def _remove_scoped_upload(self, candidate_path: str) -> None:
+        """Safely delete an uploaded server artifact only when strictly inside upload_dir."""
+        try:
+            scoped = validate_scoped_path(
+                candidate_path,
+                approved_roots=[self.settings.upload_dir],
+                must_exist=False,
+                expect_file=True,
+                field_name="upload_cleanup",
+            )
+            if scoped.is_file():
+                scoped.unlink(missing_ok=True)
+        except SecurityError:
+            _LOGGER.warning("Skipped deletion of non-scoped path during artifact cleanup.")
 
     # ------------------------------------------------------------------ Audits
     def start_audit(self, req: CreateAuditRequest) -> WebAuditRecord:
@@ -588,7 +644,8 @@ class WebPlatformService:
                 )
                 if resp.status_code >= 400:
                     raise SecurityError(
-                        f"Local Agent rejected audit ({resp.status_code}): {resp.text}"
+                        f"Local Agent rejected audit ({resp.status_code}): "
+                        f"{redact_sensitive_text(resp.text)}"
                     )
             audit_rec = audit_rec.model_copy(update={"agent_id": agent.agent_id})
             self.repo.save_audit(audit_rec)
@@ -892,7 +949,8 @@ class WebPlatformService:
                     )
                 )
         except (MetrivaError, Exception) as exc:
-            _LOGGER.error("Server audit failed: %s", exc)
+            safe_err = redact_sensitive_text(str(exc))
+            _LOGGER.error("Server audit failed: %s", safe_err)
             cur = self.repo.get_audit(audit_id)
             if cur is not None:
                 self.repo.save_audit(
@@ -900,7 +958,7 @@ class WebPlatformService:
                         update={
                             "status": JobLifecycleStatus.FAILED,
                             "current_stage": "failed",
-                            "error_message": str(exc),
+                            "error_message": safe_err,
                             "completed_at": datetime.now(timezone.utc),
                         }
                     )
@@ -1023,7 +1081,7 @@ class WebPlatformService:
                 task_type=req.task_type,
                 target_column=req.target_column or ds.target_column,
                 primary_metric=req.primary_metric,
-                trust_model=True,
+                trust_model=effective_trust,
                 seed=req.seed,
             )
             if self._local_agent_exec is not None:

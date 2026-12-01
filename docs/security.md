@@ -1,6 +1,6 @@
 # MetrivaAI Security Architecture
 
-> **Status:** Security Design Specification (Phase 1 Foundation). Security controls described here define mandatory architectural requirements for upcoming implementation phases.
+> **Status:** Security Architecture (`0.1.0` Implemented across `metriva.security`, `metriva.adapters`, `metriva.local_agent`, and `web/backend`). See [docs/local-first-security.md](local-first-security.md) for detailed Phase 15–16 HTTP/storage enforcement guarantees.
 
 ---
 

@@ -55,12 +55,31 @@ def validate_host_header(
     if not host_header:
         return
     raw = host_header.strip().lower()
+    if any(ch.isspace() for ch in raw) or "@" in raw:
+        raise SecurityError(
+            "Malformed Host header rejected.",
+            context={"host": raw},
+        )
     hostname = raw.split("]", 1)[0] + "]" if raw.startswith("[") else raw.split(":", 1)[0]
     normalized_allowed = {h.strip().lower() for h in allowed_hosts}
     if hostname not in normalized_allowed:
         raise SecurityError(
             f"Rejected untrusted Host header '{hostname}' (DNS rebinding guard).",
             context={"host": hostname},
+        )
+
+
+def validate_sec_fetch_site(sec_fetch_site: str | None, method: str) -> None:
+    """Block browser cross-site state-changing requests via Sec-Fetch-Site CSRF guard."""
+    if not sec_fetch_site:
+        return
+    if (
+        method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
+        and sec_fetch_site.strip().lower() == "cross-site"
+    ):
+        raise SecurityError(
+            "Rejected cross-site mutation request (CSRF Sec-Fetch-Site guard).",
+            context={"sec_fetch_site": sec_fetch_site, "method": method.upper()},
         )
 
 
@@ -99,4 +118,5 @@ __all__ = [
     "validate_agent_bind_host",
     "validate_host_header",
     "validate_origin_header",
+    "validate_sec_fetch_site",
 ]

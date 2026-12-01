@@ -24,4 +24,5 @@ The **MetrivaAI Local Agent** runs locally on the user's machine so models and d
 | `GET /audits/{audit_id}` | Bearer Token | Completed structured report & report directory |
 | `POST /audits/{audit_id}/cancel` | Bearer Token | Cooperative cancellation signal |
 | `POST /comparisons` | Bearer Token | Multi-model comparison inside approved workspace |
+| `POST /tokens/revoke` | Bearer Token | Immediately revoke active bearer tokens for this agent |
 | `GET /logs` | Bearer Token | Redacted ring-buffered execution logs |

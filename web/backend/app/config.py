@@ -24,6 +24,9 @@ class BackendSettings(MetrivaDomainModel):
     upload_dir: Path = Field(default_factory=lambda: Path(".metriva/server_uploads"))
     db_path: Path = Field(default_factory=lambda: Path(".metriva/web_platform.db"))
     report_dir: Path = Field(default_factory=lambda: Path(".metriva/web_reports"))
+    allowed_hosts: list[str] = Field(
+        default_factory=lambda: ["localhost", "127.0.0.1", "[::1]", "testserver"]
+    )
     allowed_origins: list[str] = Field(default_factory=lambda: list(DEFAULT_ALLOWED_ORIGINS))
     max_server_workers: int = Field(default=2, ge=1, le=8)
     retention_max_age_days: int = Field(default=30, ge=1)

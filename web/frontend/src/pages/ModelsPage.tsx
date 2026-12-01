@@ -57,8 +57,13 @@ export const ModelsPage: React.FC<Props> = ({
 
   const handleDelete = async (id: string) => {
     if (demoMode) return;
-    await api.deleteModel(id);
-    onRefresh();
+    setError(null);
+    try {
+      await api.deleteModel(id);
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (

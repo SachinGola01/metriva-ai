@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import {
   Bar,
   BarChart,
@@ -21,6 +21,9 @@ interface Props {
 }
 
 export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode }) => {
+  const [exportError, setExportError] = useState<string | null>(null);
+  const [exportingFmt, setExportingFmt] = useState<string | null>(null);
+
   if (!audit) {
     return (
       <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500 dark:border-slate-800 dark:bg-slate-900">
@@ -28,6 +31,31 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
       </div>
     );
   }
+
+  const handleExport = async (fmt: "html" | "json" | "pdf" | "csv") => {
+    setExportError(null);
+    setExportingFmt(fmt);
+    try {
+      const resp = await fetch(api.reportDownloadUrl(audit.audit_id, fmt));
+      if (!resp.ok) {
+        const body = await resp.json().catch(() => ({}));
+        throw new Error(body.message || body.detail || `Report export failed (${resp.status})`);
+      }
+      const blob = await resp.blob();
+      const objUrl = window.URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objUrl;
+      link.download = `metriva_audit_${audit.audit_id}.${fmt}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.URL.revokeObjectURL(objUrl);
+    } catch (err) {
+      setExportError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setExportingFmt(null);
+    }
+  };
 
   const isRunning = audit.status === "queued" || audit.status === "running";
   const report = audit.report_payload;
@@ -73,20 +101,26 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
           {report && !demoMode && (
             <>
               {(["html", "json", "pdf", "csv"] as const).map((fmt) => (
-                <a
+                <button
                   key={fmt}
-                  href={api.reportDownloadUrl(audit.audit_id, fmt)}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 dark:border-slate-700 dark:hover:bg-slate-800"
+                  type="button"
+                  disabled={exportingFmt !== null}
+                  onClick={() => handleExport(fmt)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
-                  Export {fmt.toUpperCase()}
-                </a>
+                  {exportingFmt === fmt ? `Exporting ${fmt.toUpperCase()}...` : `Export ${fmt.toUpperCase()}`}
+                </button>
               ))}
             </>
           )}
         </div>
       </div>
+
+      {exportError && (
+        <div className="rounded-xl border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          Export error: {exportError}
+        </div>
+      )}
 
       {isRunning && (
         <div className="rounded-xl border border-sky-200 bg-sky-50 p-4 dark:border-sky-900 dark:bg-sky-950/30">

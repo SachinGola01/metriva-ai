@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +17,7 @@ from metriva.core.exceptions import (
     ValidationError,
 )
 from metriva.local_agent import LocalAgentExecutor
-from metriva.security import validate_origin_header
+from metriva.security import validate_host_header, validate_origin_header, validate_sec_fetch_site
 from metriva.storage import MetadataRepository
 from web.backend.app.config import BackendSettings
 from web.backend.app.schemas import (
@@ -67,19 +68,31 @@ def create_backend_app(
         local_agent_executor=local_agent_executor,
     )
 
+    @asynccontextmanager
+    async def _lifespan(_app: Any) -> Any:
+        try:
+            yield
+        finally:
+            svc.shutdown()
+
     app = FastAPI(
         title=cfg.api_title,
         version=cfg.api_version,
         docs_url="/api/docs",
         openapi_url="/api/openapi.json",
+        lifespan=_lifespan,
     )
     app.state.service = svc
 
+    allowed_hosts = list(dict.fromkeys([*cfg.allowed_hosts, cfg.host]))
+
     async def origin_guard(request: Any, call_next: Any) -> Any:
         try:
+            validate_host_header(request.headers.get("host"), allowed_hosts=allowed_hosts)
             origin = request.headers.get("origin")
             if origin is not None:
                 validate_origin_header(origin, allowed_origins=cfg.allowed_origins)
+            validate_sec_fetch_site(request.headers.get("sec-fetch-site"), request.method)
         except SecurityError as exc:
             return JSONResponse(status_code=403, content=exc.to_dict())
         return await call_next(request)
@@ -165,7 +178,7 @@ def create_backend_app(
         return rec.model_dump(mode="json")
 
     def delete_model(model_id: str) -> Any:
-        deleted = svc.repo.delete_model(model_id)
+        deleted = svc.delete_model(model_id)
         if not deleted:
             return JSONResponse(status_code=404, content={"detail": "Model not found."})
         return {"deleted": True, "model_id": model_id}
@@ -207,7 +220,7 @@ def create_backend_app(
         return rec.model_dump(mode="json")
 
     def delete_dataset(dataset_id: str) -> Any:
-        deleted = svc.repo.delete_dataset(dataset_id)
+        deleted = svc.delete_dataset(dataset_id)
         if not deleted:
             return JSONResponse(status_code=404, content={"detail": "Dataset not found."})
         return {"deleted": True, "dataset_id": dataset_id}
@@ -268,7 +281,14 @@ def create_backend_app(
 
     def export_audit_report(audit_id: str, fmt: str) -> Any:
         content, media_type = svc.export_audit_report(audit_id, fmt)
-        return Response(content=content, media_type=media_type)
+        headers: dict[str, str] = {"X-Content-Type-Options": "nosniff"}
+        if fmt.strip().lower() == "html":
+            headers["Content-Security-Policy"] = (
+                "default-src 'none'; style-src 'unsafe-inline'; "
+                "script-src 'unsafe-inline'; img-src data:; "
+                "base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+            )
+        return Response(content=content, media_type=media_type, headers=headers)
 
     def create_comparison(body: CreateComparisonRequest) -> Any:
         return svc.run_comparison(body).model_dump(mode="json")

@@ -132,5 +132,23 @@ describe("MetrivaAI Web Frontend", () => {
     await waitFor(() => {
       expect(screen.getByText(/Failed to load dashboard: Backend offline/i)).toBeInTheDocument();
     });
+    // Navigating to another tab keeps global backend error visible
+    fireEvent.click(screen.getByRole("button", { name: /^Models$/i }));
+    expect(screen.getByText(/Backend connection \/ API error: Backend offline/i)).toBeInTheDocument();
+  });
+
+  it("surfaces report export errors cleanly in Audit Results view", async () => {
+    mockApiResponses();
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Total Audits")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Audit History$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Inspect$/i }));
+    await waitFor(() => expect(screen.getByText("Export PDF")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Export PDF$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Export error: Not found/i)).toBeInTheDocument();
+    });
   });
 });

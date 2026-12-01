@@ -237,8 +237,13 @@ export const DatasetsPage: React.FC<Props> = ({
                       type="button"
                       disabled={demoMode}
                       onClick={async () => {
-                        await api.deleteDataset(d.dataset_id);
-                        onRefresh();
+                        setError(null);
+                        try {
+                          await api.deleteDataset(d.dataset_id);
+                          onRefresh();
+                        } catch (err) {
+                          setError(err instanceof Error ? err.message : String(err));
+                        }
                       }}
                       className="text-xs text-rose-600 hover:underline disabled:opacity-40"
                     >

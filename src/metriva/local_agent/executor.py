@@ -16,7 +16,7 @@ from uuid import uuid4
 from metriva._version import __version__
 from metriva.core.enums import ModelDomain
 from metriva.core.exceptions import MetrivaError, SecurityError
-from metriva.core.logging import get_logger, redact_sensitive_data
+from metriva.core.logging import get_logger, redact_sensitive_data, redact_sensitive_text
 from metriva.deployment import DeploymentConfig
 from metriva.local_agent.config import LocalAgentConfig
 from metriva.local_agent.contracts import (
@@ -84,7 +84,7 @@ class LocalAgentExecutor:
         entry = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "level": level.upper(),
-            "message": message,
+            "message": redact_sensitive_text(message),
             "context": redact_sensitive_data(context or {}),
         }
         with self._lock:
@@ -131,6 +131,16 @@ class LocalAgentExecutor:
         if len(parts) != 2 or parts[0].lower() != "bearer":
             raise SecurityError("Authorization header must use Bearer scheme.")
         return self.token_manager.authenticate(parts[1])
+
+    def revoke_tokens(self) -> int:
+        """Revoke all active session bearer tokens issued for this Local Agent."""
+        revoked = self.token_manager.revoke_all(agent_id=self.agent_id)
+        self._record_log(
+            "warning",
+            "Revoked active Local Agent session tokens",
+            {"agent_id": self.agent_id, "revoked_count": revoked},
+        )
+        return revoked
 
     def health(self) -> AgentHealthResponse:
         """Return safe health telemetry without exposing secrets or paths."""
@@ -574,7 +584,8 @@ class LocalAgentExecutor:
                 )
             self._record_log("warning", "Local audit job cancelled", {"audit_id": audit_id})
         except (MetrivaError, Exception) as exc:
-            _LOGGER.error("Local Agent audit job failed: %s", exc)
+            safe_err = redact_sensitive_text(str(exc))
+            _LOGGER.error("Local Agent audit job failed: %s", safe_err)
             existing = self.repo.get_audit(audit_id)
             if existing is not None:
                 self.repo.save_audit(
@@ -582,7 +593,7 @@ class LocalAgentExecutor:
                         update={
                             "status": JobLifecycleStatus.FAILED,
                             "current_stage": "failed",
-                            "error_message": str(exc),
+                            "error_message": safe_err,
                             "completed_at": datetime.now(timezone.utc),
                         }
                     )
@@ -590,7 +601,7 @@ class LocalAgentExecutor:
             self._record_log(
                 "error",
                 "Local audit job failed",
-                {"audit_id": audit_id, "error": str(exc)},
+                {"audit_id": audit_id, "error": safe_err},
             )
         finally:
             with self._lock:

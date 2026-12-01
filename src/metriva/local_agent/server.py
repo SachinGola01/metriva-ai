@@ -17,7 +17,7 @@ from metriva.local_agent.contracts import (
     AgentPairRequest,
 )
 from metriva.local_agent.executor import LocalAgentExecutor
-from metriva.security import validate_host_header, validate_origin_header
+from metriva.security import validate_host_header, validate_origin_header, validate_sec_fetch_site
 
 
 def create_local_agent_app(
@@ -53,12 +53,15 @@ def create_local_agent_app(
     )
     app.state.executor = active_exec
 
+    allowed_hosts = list(dict.fromkeys([*cfg.allowed_hosts, cfg.host]))
+
     async def security_header_guard(request: Any, call_next: Any) -> Any:
         try:
-            validate_host_header(request.headers.get("host"))
+            validate_host_header(request.headers.get("host"), allowed_hosts=allowed_hosts)
             origin = request.headers.get("origin")
             if origin is not None:
                 validate_origin_header(origin, allowed_origins=cfg.allowed_origins)
+            validate_sec_fetch_site(request.headers.get("sec-fetch-site"), request.method)
         except SecurityError as exc:
             return JSONResponse(status_code=403, content=exc.to_dict())
         return await call_next(request)
@@ -167,6 +170,13 @@ def create_local_agent_app(
         rec = active_exec.submit_comparison(body)
         return rec.model_dump(mode="json")
 
+    def post_revoke_tokens(
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        count = active_exec.revoke_tokens()
+        return {"revoked": True, "revoked_count": count}
+
     def get_logs(
         limit: int = 100,
         authorization: str | None = Header(default=None),
@@ -185,6 +195,7 @@ def create_local_agent_app(
     app.add_api_route("/audits/{audit_id}/status", get_audit_status, methods=["GET"])
     app.add_api_route("/audits/{audit_id}/cancel", post_cancel_audit, methods=["POST"])
     app.add_api_route("/comparisons", post_comparison, methods=["POST"], status_code=202)
+    app.add_api_route("/tokens/revoke", post_revoke_tokens, methods=["POST"])
     app.add_api_route("/logs", get_logs, methods=["GET"])
 
     return app

@@ -1,6 +1,6 @@
 # Installation Guide
 
-> **Current Status — Phase 15 (`0.1.0` Pre-Alpha):**
+> **Current Status — `0.1.0` (Phases 1–16 Complete):**
 > MetrivaAI includes the complete Core Engine, Python SDK (`import metriva`), CLI (`metriva`), Universal Vision/NLP/Time Series engine, Local Agent (`metriva agent`), SQLite persistence, and Web Platform (`web/backend` & `web/frontend`).
 
 ---
@@ -56,7 +56,7 @@ pytest
 
 ## Base & Optional Dependency Groups
 
-MetrivaAI keeps its base installation lightweight (`pydantic>=2.0` only) so developers are never forced to install heavy ML frameworks they do not use. Optional features and future framework adapters live in `[project.optional-dependencies]` inside `pyproject.toml`:
+MetrivaAI keeps its core installation lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`, `typer`, `rich`) so developers are never forced to install heavy deep learning frameworks or web UI servers unless needed. Optional features and framework adapters live in `[project.optional-dependencies]` inside `pyproject.toml`:
 
 | Extra | Status | Purpose |
 | --- | --- | --- |

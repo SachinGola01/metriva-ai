@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import {
   Bar,
   BarChart,
@@ -41,6 +41,18 @@ export const ComparisonPage: React.FC<Props> = ({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [latest, setLatest] = useState<ComparisonRecord | null>(comparisons[0] ?? null);
+
+  useEffect(() => {
+    if (!datasetId && datasets.length > 0) {
+      setDatasetId(datasets[0].dataset_id);
+    }
+  }, [datasetId, datasets]);
+
+  useEffect(() => {
+    if (!latest && comparisons.length > 0) {
+      setLatest(comparisons[0]);
+    }
+  }, [latest, comparisons]);
 
   const toggleModel = (id: string) => {
     setSelectedIds((prev) =>

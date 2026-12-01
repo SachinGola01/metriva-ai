@@ -5,7 +5,19 @@ All notable changes to **MetrivaAI** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-01
+
+### Added & Hardened (Phase 16 — Final Integration & Production Hardening)
+- **Security Hardening (`metriva.security`, `metriva.local_agent`, `web/backend`)**:
+  - Added `validate_sec_fetch_site` CSRF defense against browser cross-site state-changing requests (`POST`, `PUT`, `PATCH`, `DELETE`) and stricter malformed/whitespace `Host` header validation across both the Local Agent and Web Backend API middleware.
+  - Added authenticated Local Agent token revocation (`LocalAgentExecutor.revoke_tokens()`, `POST /tokens/revoke`), idempotent SQLite connection/executor shutdown lifecycle (`FastAPI` `lifespan` cleanup), and redacted error/log message scrubbing (`redact_sensitive_text`) across agent logs, audit failures, and pairing errors.
+  - Added failed upload temporary file cleanup in `WebPlatformService.upload_server_model`/`upload_server_dataset`, scoped server-upload removal on `DELETE /models/{id}` and `DELETE /datasets/{id}` (never deleting `local_first` user files), `effective_trust` propagation in `run_comparison`, and `X-Content-Type-Options: nosniff` + strict `Content-Security-Policy` headers on exported HTML reports.
+- **Frontend Hardening (`web/frontend`)**:
+  - Added global backend connectivity/API error banner across all navigation views, `try/catch` protection for audit open/cancel, storage cleanup, and model/dataset delete actions, Fetch+Blob download error handling for report exports (`AuditResultsPage`), and reactive default dataset/comparison selection (`ComparisonPage`), plus frontend Vitest regression coverage.
+- **Integration, Performance & Release Verification (`tests/`, `docs/`)**:
+  - Added End-to-End integration tests (`tests/integration/test_phase16_end_to_end_workflows.py`) covering Workflows A–E and cross-surface parity (`SDK == CLI == Web/Local Agent`), security hardening tests (`tests/security/test_phase16_security_hardening.py`), reproducible domain & API performance benchmarks (`tests/integration/test_phase16_performance_validation.py`), and [docs/quick-start.md](docs/quick-start.md).
+
+## [0.1.0-pre] — Phases 1–15 Summary
 
 ### Added
 - **Phase 15 (`metriva.security`, `metriva.storage`, `metriva.local_agent`, `web/backend`, `web/frontend`, CLI)**:

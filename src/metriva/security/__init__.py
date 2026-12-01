@@ -10,6 +10,7 @@ from metriva.security.network import (
     validate_agent_bind_host,
     validate_host_header,
     validate_origin_header,
+    validate_sec_fetch_site,
 )
 from metriva.security.paths import (
     ALLOWED_DATASET_EXTENSIONS,
@@ -43,6 +44,7 @@ __all__ = [
     "validate_host_header",
     "validate_origin_header",
     "validate_scoped_path",
+    "validate_sec_fetch_site",
     "validate_upload_filename",
     "validate_upload_size",
     "verify_token",

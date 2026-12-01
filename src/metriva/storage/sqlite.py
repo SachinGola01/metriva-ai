@@ -42,12 +42,15 @@ class SQLiteMetadataRepository:
             timeout=15.0,
         )
         self._conn.row_factory = sqlite3.Row
+        self._closed = False
         self._init_schema()
 
     def close(self) -> None:
-        """Close the underlying SQLite connection cleanly."""
+        """Close the underlying SQLite connection idempotently."""
         with self._lock:
-            self._conn.close()
+            if not self._closed:
+                self._conn.close()
+                self._closed = True
 
     def _init_schema(self) -> None:
         with self._lock:

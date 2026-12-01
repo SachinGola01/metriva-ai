@@ -2,8 +2,8 @@
 
 **MetrivaAI** is a local-first, AI-powered Machine Learning Model Evaluation, Testing, Recommendation, and Optimization platform.
 
-> **Project Status — Phase 15 (`0.1.0` Pre-Alpha):**
-> MetrivaAI has completed Phases 1–15: project foundation & CI, core domain models & 4-tier configuration, the Universal Model Adapter System, the Universal ML Evaluation Engine, Data Quality & Leakage Detection, the Advanced Model Testing Engine, the Production-Ready Python SDK (`import metriva`), the Production-Ready CLI (`metriva`), Overfitting & Underfitting Detection (`metriva.generalization`), Automatic Model Comparison & Benchmarking (`metriva.comparison`, `metriva.benchmarking`), AI-Powered Improvement Advisor & Model Health Score (`metriva.ai`), Interactive Reporting & Dashboards (`metriva.reporting`), Deployment Readiness & Performance Testing (`metriva.deployment`), Universal Framework Expansion (`metriva.universal` for Vision, NLP, and Time Series), and **Web Platform, Local Agent, Security & SQLite Persistence** (`metriva.local_agent`, `metriva.security`, `metriva.storage`, `web/backend`, `web/frontend`).
+> **Project Status — Phase 16 (`0.1.0` Final Release Hardening Complete):**
+> MetrivaAI completes the 16-phase roadmap: Core Engine & 4-tier config, Universal Model Adapters, Evaluation Engine, Data Quality & Leakage Detection, Robustness/Drift/Explainability Testing, Python SDK (`import metriva`), CLI (`metriva`), Overfitting & Underfitting Detection, Automatic Model Comparison & Benchmarking, AI-Powered Improvement Advisor & Model Health Score, Interactive Reporting & Dashboards, Deployment Readiness & Performance Testing, Vision/NLP/Time Series Support, Web Platform & Local Agent (`metriva web`, `metriva agent`), and Phase 16 Final Integration, Security & Production Hardening.
 
 ---
 
@@ -27,10 +27,10 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 
 - **Local-First Execution**: Model evaluation, data processing, and optimization run locally on the user's machine by default.
 - **Shared Core Engine**: Business logic lives in the Core Engine, never duplicated across CLI, SDK, or Web handlers (see [ADR-001](docs/decisions/ADR-001-shared-core-engine.md)).
-- **Two-Part AI Architecture** *(Planned)*:
-  - **AI Recommendation Engine**: Diagnoses failure modes, metric weaknesses, data issues, and robustness gaps, and proposes actionable improvements.
-  - **AI Optimization Engine**: Executes controlled, reproducible experiments and validates candidate models against baseline criteria.
-  - **Empirical Honesty**: MetrivaAI never promises guaranteed accuracy improvements; every candidate is validated against measured metrics and constraints.
+- **Two-Part AI Architecture**:
+  - **AI Recommendation Engine** *(Implemented — Phase 11)*: Diagnoses failure modes, metric weaknesses, data issues, and robustness gaps, and proposes actionable improvements.
+  - **AI Optimization Engine** *(Deferred post-`0.1.0`)*: Automated candidate retraining and hyperparameter search remain intentionally outside the `0.1.0` audit release.
+  - **Empirical Honesty**: MetrivaAI never fabricates metrics or guarantees accuracy improvements; missing inputs surface explicit `INCONCLUSIVE` / `UNAVAILABLE` states.
 - **Lightweight Base Installation**: Heavy ML frameworks are never mandatory dependencies and will be supported via isolated optional adapter extras.
 
 ---
@@ -60,23 +60,24 @@ All three interfaces invoke the same Core Engine pipelines so results, schemas, 
 
 ---
 
-## Installation Status
+## Installation & Quick Start (`0.1.0`)
 
-MetrivaAI is **under development (Phase 12: `0.1.0`)**. Core runtime dependencies remain lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`, `typer`, `rich`); heavy ML frameworks, optional explainability (`[explainability]`), and optional PDF export (`[reporting]` / `[pdf]` with `reportlab>=4.0`) remain optional.
+MetrivaAI `0.1.0` keeps core runtime dependencies lightweight (`pydantic>=2.0`, `numpy>=1.26`, `scikit-learn>=1.4`, `typer`, `rich`); heavy ML frameworks, optional explainability (`[explainability]`), optional PDF export (`[reporting]` / `[pdf]`), and the web/agent stack (`[web]`) remain optional.
 
 ```bash
 git clone https://github.com/SachinGola01/metriva-ai.git
 cd metriva-ai
-pip install -e ".[dev]"
-metriva --help
+pip install -e .
+metriva doctor
 ```
 
-See [docs/installation.md](docs/installation.md) and [docs/cli.md](docs/cli.md) for setup and CLI details.
+Follow the step-by-step [Quick-Start Guide](docs/quick-start.md), [Installation Guide](docs/installation.md), and [CLI Reference](docs/cli.md) for SDK, CLI, and Local-First Web Platform setup.
 
 ---
 
 ## Documentation
 
+- [Quick-Start Guide](docs/quick-start.md)
 - [Architecture Overview](docs/architecture.md)
 - [Core Domain Models](docs/core-domain-models.md)
 - [Configuration Reference](docs/configuration-reference.md)

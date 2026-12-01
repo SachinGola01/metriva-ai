@@ -43,9 +43,15 @@ export const SettingsPage: React.FC<Props> = ({
 
   const handleCleanup = async () => {
     if (demoMode) return;
-    const res = await api.cleanupStorage();
-    setMessage(`Retention cleanup removed ${res.removed_audits} old terminal audit(s).`);
-    onRefresh();
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.cleanupStorage();
+      setMessage(`Retention cleanup removed ${res.removed_audits} old terminal audit(s).`);
+      onRefresh();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
   };
 
   return (
