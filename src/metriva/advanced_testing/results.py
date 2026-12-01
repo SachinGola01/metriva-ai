@@ -109,6 +109,16 @@ class AdvancedTestingResult(MetrivaDomainModel):
     def _check_ts(cls, value: datetime) -> datetime:
         return validate_timezone_aware(value, "tested_at")
 
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        return (
+            f"AdvancedTestingResult | model={self.model_metadata.model_name} | "
+            f"robustness={self.scores.robustness_score} | "
+            f"stability={self.scores.prediction_stability_score} | "
+            f"drift_severity={self.scores.data_drift_severity_score} | "
+            f"findings={len(self.findings)}"
+        )
+
 
 __all__ = [
     "AdvancedTestingResult",

@@ -336,6 +336,15 @@ class DataQualityResult(MetrivaDomainModel):
     def _validate_duration(cls, value: float) -> float:
         return validate_finite_float(value, "duration_seconds")
 
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        return (
+            f"DataQualityResult | score={self.score.overall_score:.1f}/100 | "
+            f"rows={self.profile.row_count}, cols={self.profile.column_count} | "
+            f"leakage_findings={len(self.leakage.findings)} | "
+            f"findings={len(self.findings)}"
+        )
+
 
 __all__ = [
     "CategoricalDistribution",

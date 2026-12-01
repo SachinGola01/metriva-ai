@@ -1,8 +1,7 @@
 """MetrivaAI: Local-first ML model evaluation, testing, recommendation, and optimization.
 
-Exposes package version metadata and lightweight shared Core Engine SDK entry
-points (``audit_data_quality``, ``run_robustness_test``, ``run_perturbation_analysis``,
-``detect_model_drift``, ``explain_model``, and ``run_advanced_testing``).
+Public Python SDK entry points backed by one shared Core Engine without eager
+heavy framework imports on ``import metriva``.
 """
 
 from __future__ import annotations
@@ -12,64 +11,91 @@ from typing import TYPE_CHECKING, Any
 from metriva._version import __version__, __version_info__
 
 if TYPE_CHECKING:
-    from metriva.advanced_testing import AdvancedTestingResult
-    from metriva.data_quality import DataQualityResult
-    from metriva.drift import DriftResult
-    from metriva.explainability import ExplainabilityResult
-    from metriva.robustness import PerturbationAnalysisReport, RobustnessResult
-
-
-def audit_data_quality(*args: Any, **kwargs: Any) -> DataQualityResult:
-    """Run MetrivaAI Data Quality & Data Leakage Detection on a dataset."""
-    from metriva.data_quality import audit_data_quality as _audit_data_quality
-
-    return _audit_data_quality(*args, **kwargs)
-
-
-def run_robustness_test(*args: Any, **kwargs: Any) -> RobustnessResult:
-    """Run MetrivaAI Robustness Testing on a model and labeled dataset."""
-    from metriva.advanced_testing import run_robustness_test as _run_robustness_test
-
-    return _run_robustness_test(*args, **kwargs)
-
-
-def run_perturbation_analysis(*args: Any, **kwargs: Any) -> PerturbationAnalysisReport:
-    """Run MetrivaAI Perturbation Analysis on a model and input dataset."""
-    from metriva.advanced_testing import (
-        run_perturbation_analysis as _run_perturbation_analysis,
+    from metriva.core.config import MetrivaConfig
+    from metriva.core.exceptions import MetrivaError
+    from metriva.core.models import EvaluationConfig
+    from metriva.sdk import (
+        MetrivaClient,
+        ModelAuditReport,
+        SDKConfig,
+        audit_data_quality,
+        audit_model,
+        detect_model_drift,
+        evaluate_model,
+        explain_model,
+        get_environment_info,
+        inspect_model_artifact,
+        load_model,
+        load_sdk_config,
+        run_advanced_testing,
+        run_perturbation_analysis,
+        run_robustness_test,
+        save_json,
+        summarize_result,
+        to_dict,
+        to_json,
     )
 
-    return _run_perturbation_analysis(*args, **kwargs)
+_LAZY_SDK_EXPORTS: frozenset[str] = frozenset(
+    {
+        "EvaluationConfig",
+        "MetrivaClient",
+        "MetrivaConfig",
+        "MetrivaError",
+        "ModelAuditReport",
+        "SDKConfig",
+        "audit_data_quality",
+        "audit_model",
+        "detect_model_drift",
+        "evaluate_model",
+        "explain_model",
+        "get_environment_info",
+        "inspect_model_artifact",
+        "load_model",
+        "load_sdk_config",
+        "run_advanced_testing",
+        "run_perturbation_analysis",
+        "run_robustness_test",
+        "save_json",
+        "summarize_result",
+        "to_dict",
+        "to_json",
+    }
+)
 
 
-def detect_model_drift(*args: Any, **kwargs: Any) -> DriftResult:
-    """Run MetrivaAI Data, Prediction, and Concept Drift Detection."""
-    from metriva.advanced_testing import detect_model_drift as _detect_model_drift
+def __getattr__(name: str) -> Any:
+    """Lazily resolve public SDK functions and classes while preserving full signatures."""
+    if name in _LAZY_SDK_EXPORTS:
+        from metriva import sdk as _sdk
 
-    return _detect_model_drift(*args, **kwargs)
-
-
-def explain_model(*args: Any, **kwargs: Any) -> ExplainabilityResult:
-    """Run MetrivaAI Global & Local Model Explainability."""
-    from metriva.advanced_testing import explain_model as _explain_model
-
-    return _explain_model(*args, **kwargs)
-
-
-def run_advanced_testing(*args: Any, **kwargs: Any) -> AdvancedTestingResult:
-    """Run MetrivaAI Unified Advanced Model Testing Engine."""
-    from metriva.advanced_testing import run_advanced_testing as _run_advanced_testing
-
-    return _run_advanced_testing(*args, **kwargs)
+        return getattr(_sdk, name)
+    raise AttributeError(f"module 'metriva' has no attribute {name!r}")
 
 
 __all__ = [
+    "EvaluationConfig",
+    "MetrivaClient",
+    "MetrivaConfig",
+    "MetrivaError",
+    "ModelAuditReport",
+    "SDKConfig",
     "__version__",
     "__version_info__",
     "audit_data_quality",
+    "audit_model",
     "detect_model_drift",
+    "evaluate_model",
     "explain_model",
+    "get_environment_info",
+    "inspect_model_artifact",
+    "load_model",
+    "load_sdk_config",
     "run_advanced_testing",
     "run_perturbation_analysis",
     "run_robustness_test",
+    "save_json",
+    "summarize_result",
+    "to_dict",
+    "to_json",
 ]

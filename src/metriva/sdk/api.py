@@ -1,0 +1,382 @@
+"""Stateless public SDK functions delegating directly to MetrivaClient and Core Engines."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from typing import Any
+
+from metriva.adapters import ArtifactInspectionResult, BaseModelAdapter
+from metriva.advanced_testing import AdvancedTestingConfig, AdvancedTestingResult
+from metriva.core.config import MetrivaConfig
+from metriva.core.enums import FrameworkType, TaskType
+from metriva.core.models import DatasetMetadata, EvaluationConfig, ModelMetadata
+from metriva.data_quality import DataQualityConfig, DataQualityResult
+from metriva.drift import DriftConfig, DriftResult
+from metriva.evaluation import EvaluationResult
+from metriva.explainability import ExplainabilityConfig, ExplainabilityResult
+from metriva.robustness import (
+    PerturbationAnalysisReport,
+    PerturbationConfig,
+    RobustnessConfig,
+    RobustnessResult,
+)
+from metriva.sdk.client import MetrivaClient
+from metriva.sdk.config import SDKConfig, resolve_sdk_config
+from metriva.sdk.results import ModelAuditReport
+
+
+def _client_from_args(config: MetrivaConfig | SDKConfig | None = None) -> MetrivaClient:
+    return MetrivaClient(config=config)
+
+
+def load_sdk_config(
+    config: MetrivaConfig | SDKConfig | None = None,
+    *,
+    config_path: str | Path | None = None,
+    environ: Mapping[str, str] | None = None,
+    overrides: Mapping[str, Any] | None = None,
+) -> SDKConfig:
+    """Load and resolve SDKConfig obeying 4-tier MetrivaConfig precedence."""
+    return resolve_sdk_config(
+        config,
+        config_path=config_path,
+        environ=environ,
+        overrides=overrides,
+    )
+
+
+def inspect_model_artifact(path: str | Path) -> ArtifactInspectionResult:
+    """Safely inspect a saved model file without deserialization."""
+    with _client_from_args() as client:
+        return client.inspect_artifact(path)
+
+
+def load_model(
+    model: Any,
+    *,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    model_ref: str | Path | None = None,
+    validate: bool = True,
+) -> BaseModelAdapter:
+    """Resolve and validate a model object into its Universal Model Adapter."""
+    with _client_from_args() as client:
+        return client.load_model(
+            model,
+            framework=framework,
+            adapter_name=adapter_name,
+            model_ref=model_ref,
+            validate=validate,
+        )
+
+
+def evaluate_model(
+    model: Any,
+    X_test: Any,
+    y_test: Any = None,
+    *,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: Sequence[str] | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    positive_label: str | int | float | bool | None = None,
+    random_seed: int | None = None,
+    evaluation_options: dict[str, Any] | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    model_metadata: ModelMetadata | None = None,
+    dataset_metadata: DatasetMetadata | None = None,
+    config: MetrivaConfig | SDKConfig | None = None,
+) -> EvaluationResult:
+    """Evaluate an ML model locally via Universal Model Adapters and EvaluationEngine."""
+    with _client_from_args(config) as client:
+        return client.evaluate_model(
+            model,
+            X_test,
+            y_test=y_test,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            evaluation_config=evaluation_config,
+            positive_label=positive_label,
+            random_seed=random_seed,
+            evaluation_options=evaluation_options,
+            framework=framework,
+            adapter_name=adapter_name,
+            model_metadata=model_metadata,
+            dataset_metadata=dataset_metadata,
+        )
+
+
+def audit_data_quality(
+    data: Any,
+    *,
+    target: Any = None,
+    test_data: Any = None,
+    test_target: Any = None,
+    feature_names: Sequence[str] | None = None,
+    config: DataQualityConfig | None = None,
+    target_column: str | None = None,
+    task_type: TaskType | str | None = None,
+    timestamp_column: str | None = None,
+    split_column: str | None = None,
+    metadata: dict[str, Any] | None = None,
+) -> DataQualityResult:
+    """Run MetrivaAI Data Quality & Leakage Detection locally."""
+    with _client_from_args() as client:
+        return client.audit_data_quality(
+            data,
+            target=target,
+            test_data=test_data,
+            test_target=test_target,
+            feature_names=feature_names,
+            config=config,
+            target_column=target_column,
+            task_type=task_type,
+            timestamp_column=timestamp_column,
+            split_column=split_column,
+            metadata=metadata,
+        )
+
+
+def run_robustness_test(
+    model: Any,
+    X: Any,
+    y: Any,
+    *,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    config: RobustnessConfig | None = None,
+    feature_names: Sequence[str] | None = None,
+    dataset_metadata: DatasetMetadata | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+) -> RobustnessResult:
+    """Run Model Robustness Testing locally."""
+    with _client_from_args() as client:
+        return client.run_robustness_test(
+            model,
+            X,
+            y,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            evaluation_config=evaluation_config,
+            config=config,
+            feature_names=feature_names,
+            dataset_metadata=dataset_metadata,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def run_perturbation_analysis(
+    model: Any,
+    X: Any,
+    *,
+    task_type: TaskType | str | None = None,
+    feature_names: Sequence[str] | None = None,
+    config: PerturbationConfig | None = None,
+    dataset_metadata: DatasetMetadata | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+) -> PerturbationAnalysisReport:
+    """Run controlled perturbation sensitivity analysis locally."""
+    with _client_from_args() as client:
+        return client.run_perturbation_analysis(
+            model,
+            X,
+            task_type=task_type,
+            feature_names=feature_names,
+            config=config,
+            dataset_metadata=dataset_metadata,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def detect_model_drift(
+    reference_data: Any,
+    current_data: Any,
+    *,
+    model: Any = None,
+    y_reference: Any = None,
+    y_current: Any = None,
+    reference_predictions: Any = None,
+    current_predictions: Any = None,
+    reference_probabilities: Any = None,
+    current_probabilities: Any = None,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    feature_names: Sequence[str] | None = None,
+    config: DriftConfig | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+) -> DriftResult:
+    """Run Data, Prediction, and Concept Drift Detection locally."""
+    with _client_from_args() as client:
+        return client.detect_model_drift(
+            reference_data,
+            current_data,
+            model=model,
+            y_reference=y_reference,
+            y_current=y_current,
+            reference_predictions=reference_predictions,
+            current_predictions=current_predictions,
+            reference_probabilities=reference_probabilities,
+            current_probabilities=current_probabilities,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            evaluation_config=evaluation_config,
+            feature_names=feature_names,
+            config=config,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def explain_model(
+    model: Any,
+    X: Any,
+    *,
+    y: Any = None,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    feature_names: Sequence[str] | None = None,
+    config: ExplainabilityConfig | None = None,
+    dataset_metadata: DatasetMetadata | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+) -> ExplainabilityResult:
+    """Run Global & Local Model Explainability locally."""
+    with _client_from_args() as client:
+        return client.explain_model(
+            model,
+            X,
+            y=y,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            evaluation_config=evaluation_config,
+            feature_names=feature_names,
+            config=config,
+            dataset_metadata=dataset_metadata,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def run_advanced_testing(
+    model: Any,
+    *,
+    X: Any = None,
+    y: Any = None,
+    X_reference: Any = None,
+    y_reference: Any = None,
+    X_current: Any = None,
+    y_current: Any = None,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: Sequence[str] | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    feature_names: Sequence[str] | None = None,
+    config: AdvancedTestingConfig | None = None,
+    dataset_metadata: DatasetMetadata | None = None,
+    reference_dataset_metadata: DatasetMetadata | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+) -> AdvancedTestingResult:
+    """Run unified Advanced Model Testing locally."""
+    with _client_from_args() as client:
+        return client.run_advanced_testing(
+            model,
+            X=X,
+            y=y,
+            X_reference=X_reference,
+            y_reference=y_reference,
+            X_current=X_current,
+            y_current=y_current,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            evaluation_config=evaluation_config,
+            feature_names=feature_names,
+            config=config,
+            dataset_metadata=dataset_metadata,
+            reference_dataset_metadata=reference_dataset_metadata,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def audit_model(
+    model: Any,
+    X: Any,
+    y: Any = None,
+    *,
+    X_reference: Any = None,
+    y_reference: Any = None,
+    X_current: Any = None,
+    y_current: Any = None,
+    task_type: TaskType | str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: Sequence[str] | None = None,
+    evaluation_config: EvaluationConfig | None = None,
+    feature_names: Sequence[str] | None = None,
+    include_data_quality: bool = True,
+    include_evaluation: bool = True,
+    include_robustness: bool = True,
+    include_perturbation: bool = True,
+    include_drift: bool = True,
+    include_explainability: bool = True,
+    advanced_config: AdvancedTestingConfig | None = None,
+    dataset_metadata: DatasetMetadata | None = None,
+    reference_dataset_metadata: DatasetMetadata | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    config: MetrivaConfig | SDKConfig | None = None,
+) -> ModelAuditReport:
+    """Run a complete end-to-end local model audit returning ModelAuditReport."""
+    with _client_from_args(config) as client:
+        return client.audit_model(
+            model,
+            X,
+            y=y,
+            X_reference=X_reference,
+            y_reference=y_reference,
+            X_current=X_current,
+            y_current=y_current,
+            task_type=task_type,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            evaluation_config=evaluation_config,
+            feature_names=feature_names,
+            include_data_quality=include_data_quality,
+            include_evaluation=include_evaluation,
+            include_robustness=include_robustness,
+            include_perturbation=include_perturbation,
+            include_drift=include_drift,
+            include_explainability=include_explainability,
+            advanced_config=advanced_config,
+            dataset_metadata=dataset_metadata,
+            reference_dataset_metadata=reference_dataset_metadata,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+__all__ = [
+    "audit_data_quality",
+    "audit_model",
+    "detect_model_drift",
+    "evaluate_model",
+    "explain_model",
+    "inspect_model_artifact",
+    "load_model",
+    "load_sdk_config",
+    "run_advanced_testing",
+    "run_perturbation_analysis",
+    "run_robustness_test",
+]

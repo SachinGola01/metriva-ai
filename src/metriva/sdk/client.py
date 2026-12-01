@@ -1,0 +1,763 @@
+"""MetrivaClient: Stateful, local-first Python SDK client orchestrating shared Core Engines."""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Mapping, Sequence
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from metriva.adapters import (
+    AdapterRegistry,
+    ArtifactInspectionResult,
+    BaseModelAdapter,
+    get_default_registry,
+    inspect_artifact,
+)
+from metriva.advanced_testing import (
+    AdvancedTestingConfig,
+    AdvancedTestingEngine,
+    AdvancedTestingResult,
+)
+from metriva.core.config import MetrivaConfig
+from metriva.core.enums import AuditStatus, DatasetFormat, FrameworkType, TaskType
+from metriva.core.exceptions import MetrivaError, ModelLoadError, SecurityError
+from metriva.core.logging import configure_logging
+from metriva.core.models import AuditResult, DatasetMetadata, EvaluationConfig, ModelMetadata
+from metriva.data_quality import DataQualityConfig, DataQualityEngine, DataQualityResult
+from metriva.drift import DriftConfig, DriftDetectionEngine, DriftResult
+from metriva.evaluation import EvaluationEngine, EvaluationResult, MetricRegistry
+from metriva.explainability import ExplainabilityConfig, ExplainabilityEngine, ExplainabilityResult
+from metriva.robustness import (
+    PerturbationAnalysisReport,
+    PerturbationAnalyzer,
+    PerturbationConfig,
+    RobustnessConfig,
+    RobustnessEngine,
+    RobustnessResult,
+)
+from metriva.sdk.config import SDKConfig, resolve_sdk_config
+from metriva.sdk.exceptions import SDKError
+from metriva.sdk.results import ModelAuditReport, summarize_result
+from metriva.sdk.serialization import save_json, to_dict, to_json
+from metriva.sdk.utils import build_evaluation_config, normalize_optional_framework
+
+_ARTIFACT_EXTENSIONS: frozenset[str] = frozenset(
+    {
+        ".pkl",
+        ".pickle",
+        ".joblib",
+        ".onnx",
+        ".safetensors",
+        ".pt",
+        ".pth",
+        ".keras",
+        ".h5",
+        ".hdf5",
+        ".ubj",
+        ".json",
+    }
+)
+
+
+def _is_artifact_path_candidate(model: Any) -> bool:
+    if isinstance(model, Path):
+        return True
+    if isinstance(model, str):
+        text = model.strip()
+        if not text:
+            return False
+        candidate = Path(text)
+        return candidate.exists() or candidate.suffix.lower() in _ARTIFACT_EXTENSIONS
+    return False
+
+
+def _infer_dataset_metadata(
+    X: Any,
+    *,
+    dataset_name: str = "sdk-dataset",
+    target_column: str | None = None,
+    feature_names: Sequence[str] | None = None,
+) -> DatasetMetadata:
+    row_count: int | None = None
+    feature_count: int | None = None
+    cols: list[str] = list(feature_names) if feature_names is not None else []
+    fmt = DatasetFormat.IN_MEMORY
+    if type(X).__name__ == "DataFrame" and type(X).__module__.startswith("pandas"):
+        row_count = int(X.shape[0])
+        feature_count = int(X.shape[1])
+        if not cols:
+            cols = [str(c) for c in X.columns]
+        fmt = DatasetFormat.PANDAS
+    elif hasattr(X, "shape") and isinstance(X.shape, tuple):
+        if len(X.shape) == 1:
+            row_count = int(X.shape[0])
+            feature_count = 1
+        elif len(X.shape) >= 2:
+            row_count = int(X.shape[0])
+            feature_count = int(X.shape[1])
+        fmt = DatasetFormat.NUMPY
+    elif isinstance(X, Sequence) and not isinstance(X, (str, bytes)):
+        row_count = len(X)
+    if feature_count is not None and len(cols) != feature_count:
+        cols = []
+    return DatasetMetadata(
+        dataset_name=dataset_name,
+        row_count=row_count,
+        feature_count=feature_count,
+        target_column=target_column,
+        feature_names=cols,
+        dataset_format=fmt,
+    )
+
+
+class MetrivaClient:
+    """Ergonomic, local-first Python SDK client backed by shared MetrivaAI Core Engines."""
+
+    def __init__(
+        self,
+        config: MetrivaConfig | SDKConfig | None = None,
+        *,
+        config_path: str | Path | None = None,
+        environ: Mapping[str, str] | None = None,
+        overrides: Mapping[str, Any] | None = None,
+        adapter_registry: AdapterRegistry | None = None,
+        metric_registry: MetricRegistry | None = None,
+    ) -> None:
+        self.sdk_config: SDKConfig = resolve_sdk_config(
+            config,
+            config_path=config_path,
+            environ=environ,
+            overrides=overrides,
+        )
+        self.core_config: MetrivaConfig = self.sdk_config.core
+        self.adapter_registry: AdapterRegistry = adapter_registry or get_default_registry()
+        self.evaluation_engine: EvaluationEngine = EvaluationEngine(metric_registry=metric_registry)
+        self.data_quality_engine: DataQualityEngine = DataQualityEngine()
+        self.perturbation_analyzer: PerturbationAnalyzer = PerturbationAnalyzer()
+        self.robustness_engine: RobustnessEngine = RobustnessEngine(
+            evaluation_engine=self.evaluation_engine
+        )
+        self.drift_engine: DriftDetectionEngine = DriftDetectionEngine(
+            evaluation_engine=self.evaluation_engine
+        )
+        self.explainability_engine: ExplainabilityEngine = ExplainabilityEngine(
+            evaluation_engine=self.evaluation_engine
+        )
+        self.advanced_testing_engine: AdvancedTestingEngine = AdvancedTestingEngine(
+            evaluation_engine=self.evaluation_engine,
+            data_quality_engine=self.data_quality_engine,
+            robustness_engine=self.robustness_engine,
+            perturbation_analyzer=self.perturbation_analyzer,
+            drift_engine=self.drift_engine,
+            explainability_engine=self.explainability_engine,
+        )
+        self._closed: bool = False
+
+        if self.sdk_config.configure_sdk_logging:
+            self._logger = configure_logging(
+                level=self.core_config.logging.level,
+                log_format=self.core_config.logging.format,
+                logger_name=self.core_config.logging.logger_name,
+            )
+        else:
+            self._logger = configure_logging(logger_name=self.core_config.logging.logger_name)
+
+    @property
+    def closed(self) -> bool:
+        """Return True after ``close()`` or context-manager exit."""
+        return self._closed
+
+    def __enter__(self) -> MetrivaClient:
+        self._ensure_open()
+        return self
+
+    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:
+        self.close()
+
+    def close(self) -> None:
+        """Mark client lifecycle closed and release references cleanly."""
+        self._closed = True
+
+    def _ensure_open(self) -> None:
+        if self._closed:
+            raise SDKError(
+                "MetrivaClient has already been closed; create a new MetrivaClient instance."
+            )
+
+    def inspect_artifact(self, path: str | Path) -> ArtifactInspectionResult:
+        """Safely inspect a saved model artifact without deserializing or executing it."""
+        self._ensure_open()
+        return inspect_artifact(path)
+
+    def load_model(
+        self,
+        model: Any,
+        *,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+        model_ref: str | Path | None = None,
+        validate: bool = True,
+    ) -> BaseModelAdapter:
+        """Resolve an in-memory model or adapter into a validated BaseModelAdapter.
+
+        Filesystem paths are inspected safely without deserialization: untrusted binary
+        artifacts are never loaded automatically with pickle/joblib/torch.load.
+        """
+        self._ensure_open()
+        if isinstance(model, BaseModelAdapter):
+            if validate:
+                model.validate_model()
+            return model
+
+        if _is_artifact_path_candidate(model):
+            inspection = inspect_artifact(model)
+            if not inspection.exists:
+                raise ModelLoadError(
+                    f"Model artifact path does not exist: '{inspection.path}'.",
+                    context={"path": str(inspection.path)},
+                )
+            raise SecurityError(
+                "Refusing to deserialize saved model artifact automatically in load_model(). "
+                "Load trusted models explicitly in Python memory or call inspect_artifact() "
+                "for non-executing format inspection.",
+                context={
+                    "path": str(inspection.path),
+                    "detected_format": inspection.detected_format.value,
+                    "requires_trust_opt_in": inspection.requires_trust_opt_in,
+                },
+            )
+
+        norm_fw = normalize_optional_framework(framework)
+        return self.adapter_registry.get_adapter(
+            model,
+            framework=norm_fw,
+            adapter_name=adapter_name,
+            model_ref=model_ref,
+            validate=validate,
+        )
+
+    def evaluate_model(
+        self,
+        model: Any,
+        X_test: Any,
+        y_test: Any = None,
+        *,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        additional_metrics: Sequence[str] | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        positive_label: str | int | float | bool | None = None,
+        random_seed: int | None = None,
+        evaluation_options: dict[str, Any] | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+        model_metadata: ModelMetadata | None = None,
+        dataset_metadata: DatasetMetadata | None = None,
+    ) -> EvaluationResult:
+        """Evaluate a model through Universal Adapters and EvaluationEngine."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        inspected_meta = model_metadata or adapter.inspect_metadata()
+        resolved_eval_cfg = build_evaluation_config(
+            evaluation_config=evaluation_config,
+            task_type=task_type,
+            inferred_model_task=inspected_meta.task_type,
+            default_task=self.core_config.evaluation.default_task,
+            primary_metric=primary_metric,
+            additional_metrics=additional_metrics,
+            positive_label=positive_label,
+            random_seed=(
+                random_seed
+                if random_seed is not None
+                else self.core_config.evaluation.random_seed
+            ),
+            evaluation_options=evaluation_options,
+        )
+        return self.evaluation_engine.evaluate(
+            adapter=adapter,
+            X_test=X_test,
+            y_test=y_test,
+            config=resolved_eval_cfg,
+            model_metadata=inspected_meta,
+            dataset_metadata=dataset_metadata,
+        )
+
+    def audit_data_quality(
+        self,
+        data: Any,
+        *,
+        target: Any = None,
+        test_data: Any = None,
+        test_target: Any = None,
+        feature_names: Sequence[str] | None = None,
+        config: DataQualityConfig | None = None,
+        target_column: str | None = None,
+        task_type: TaskType | str | None = None,
+        timestamp_column: str | None = None,
+        split_column: str | None = None,
+        metadata: dict[str, Any] | None = None,
+    ) -> DataQualityResult:
+        """Run Data Quality & Data Leakage Detection without mutating input data."""
+        self._ensure_open()
+        resolved_cfg = config or self.sdk_config.data_quality
+        updates: dict[str, Any] = {}
+        if target_column is not None:
+            updates["target_column"] = target_column
+        if task_type is not None:
+            updates["task_type"] = (
+                task_type
+                if isinstance(task_type, TaskType)
+                else TaskType(str(task_type).strip().lower())
+            )
+        if timestamp_column is not None:
+            updates["timestamp_column"] = timestamp_column
+        if split_column is not None:
+            updates["split_column"] = split_column
+        if updates:
+            resolved_cfg = resolved_cfg.model_copy(update=updates)
+
+        return self.data_quality_engine.audit(
+            data,
+            target=target,
+            test_data=test_data,
+            test_target=test_target,
+            feature_names=feature_names,
+            config=resolved_cfg,
+            metadata=metadata,
+        )
+
+    def run_robustness_test(
+        self,
+        model: Any,
+        X: Any,
+        y: Any,
+        *,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        config: RobustnessConfig | None = None,
+        feature_names: Sequence[str] | None = None,
+        dataset_metadata: DatasetMetadata | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> RobustnessResult:
+        """Run Model Robustness Testing through the shared Core Engine."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        meta = adapter.inspect_metadata()
+        eval_cfg = build_evaluation_config(
+            evaluation_config=evaluation_config,
+            task_type=task_type,
+            inferred_model_task=meta.task_type,
+            default_task=self.core_config.evaluation.default_task,
+            primary_metric=primary_metric,
+            random_seed=self.core_config.evaluation.random_seed,
+        )
+        return self.robustness_engine.test(
+            adapter,
+            X,
+            y,
+            evaluation_config=eval_cfg,
+            config=config or self.sdk_config.robustness,
+            feature_names=feature_names,
+            dataset_metadata=dataset_metadata,
+        )
+
+    def run_perturbation_analysis(
+        self,
+        model: Any,
+        X: Any,
+        *,
+        task_type: TaskType | str | None = None,
+        feature_names: Sequence[str] | None = None,
+        config: PerturbationConfig | None = None,
+        dataset_metadata: DatasetMetadata | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> PerturbationAnalysisReport:
+        """Run controlled perturbation sensitivity analysis without mutating inputs."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        resolved_task = (
+            task_type
+            if isinstance(task_type, TaskType)
+            else (
+                TaskType(str(task_type).strip().lower())
+                if task_type is not None
+                else adapter.inspect_metadata().task_type
+            )
+        )
+        return self.perturbation_analyzer.analyze(
+            adapter,
+            X,
+            task_type=resolved_task,
+            feature_names=feature_names,
+            config=config or self.sdk_config.perturbation,
+            dataset_metadata=dataset_metadata,
+        )
+
+    def detect_model_drift(
+        self,
+        reference_data: Any,
+        current_data: Any,
+        *,
+        model: Any = None,
+        y_reference: Any = None,
+        y_current: Any = None,
+        reference_predictions: Any = None,
+        current_predictions: Any = None,
+        reference_probabilities: Any = None,
+        current_probabilities: Any = None,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        feature_names: Sequence[str] | None = None,
+        config: DriftConfig | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> DriftResult:
+        """Detect input covariate, prediction, and labeled concept drift."""
+        self._ensure_open()
+        adapter = (
+            self.load_model(model, framework=framework, adapter_name=adapter_name)
+            if model is not None
+            else None
+        )
+        resolved_eval_cfg = (
+            build_evaluation_config(
+                evaluation_config=evaluation_config,
+                task_type=task_type,
+                inferred_model_task=adapter.inspect_metadata().task_type if adapter else None,
+                default_task=self.core_config.evaluation.default_task,
+                primary_metric=primary_metric,
+                random_seed=self.core_config.evaluation.random_seed,
+            )
+            if (
+                evaluation_config is not None
+                or task_type is not None
+                or primary_metric is not None
+            )
+            else None
+        )
+        return self.drift_engine.detect(
+            reference_data,
+            current_data,
+            model=adapter,
+            y_reference=y_reference,
+            y_current=y_current,
+            reference_predictions=reference_predictions,
+            current_predictions=current_predictions,
+            reference_probabilities=reference_probabilities,
+            current_probabilities=current_probabilities,
+            evaluation_config=resolved_eval_cfg,
+            feature_names=feature_names,
+            config=config or self.sdk_config.drift,
+        )
+
+    def explain_model(
+        self,
+        model: Any,
+        X: Any,
+        *,
+        y: Any = None,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        feature_names: Sequence[str] | None = None,
+        config: ExplainabilityConfig | None = None,
+        dataset_metadata: DatasetMetadata | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> ExplainabilityResult:
+        """Generate global and local model explanations cleanly."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        meta = adapter.inspect_metadata()
+        resolved_eval_cfg = (
+            build_evaluation_config(
+                evaluation_config=evaluation_config,
+                task_type=task_type,
+                inferred_model_task=meta.task_type,
+                default_task=self.core_config.evaluation.default_task,
+                primary_metric=primary_metric,
+                random_seed=self.core_config.evaluation.random_seed,
+            )
+            if (y is not None or evaluation_config is not None or task_type is not None)
+            else None
+        )
+        return self.explainability_engine.explain(
+            adapter,
+            X,
+            y=y,
+            evaluation_config=resolved_eval_cfg,
+            feature_names=feature_names,
+            config=config or self.sdk_config.explainability,
+            dataset_metadata=dataset_metadata,
+        )
+
+    def run_advanced_testing(
+        self,
+        model: Any,
+        *,
+        X: Any = None,
+        y: Any = None,
+        X_reference: Any = None,
+        y_reference: Any = None,
+        X_current: Any = None,
+        y_current: Any = None,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        additional_metrics: Sequence[str] | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        feature_names: Sequence[str] | None = None,
+        config: AdvancedTestingConfig | None = None,
+        dataset_metadata: DatasetMetadata | None = None,
+        reference_dataset_metadata: DatasetMetadata | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> AdvancedTestingResult:
+        """Coordinate quality, robustness, perturbation, drift, and explainability tests."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        meta = adapter.inspect_metadata()
+        resolved_eval_cfg = (
+            build_evaluation_config(
+                evaluation_config=evaluation_config,
+                task_type=task_type,
+                inferred_model_task=meta.task_type,
+                default_task=self.core_config.evaluation.default_task,
+                primary_metric=primary_metric,
+                additional_metrics=additional_metrics,
+                random_seed=self.core_config.evaluation.random_seed,
+            )
+            if (
+                evaluation_config is not None
+                or y is not None
+                or y_current is not None
+                or y_reference is not None
+                or task_type is not None
+            )
+            else None
+        )
+        return self.advanced_testing_engine.run(
+            adapter,
+            X=X,
+            y=y,
+            X_reference=X_reference,
+            y_reference=y_reference,
+            X_current=X_current,
+            y_current=y_current,
+            evaluation_config=resolved_eval_cfg,
+            feature_names=feature_names,
+            config=config or self.sdk_config.advanced_testing,
+            dataset_metadata=dataset_metadata,
+            reference_dataset_metadata=reference_dataset_metadata,
+        )
+
+    def audit_model(
+        self,
+        model: Any,
+        X: Any,
+        y: Any = None,
+        *,
+        X_reference: Any = None,
+        y_reference: Any = None,
+        X_current: Any = None,
+        y_current: Any = None,
+        task_type: TaskType | str | None = None,
+        primary_metric: str | None = None,
+        additional_metrics: Sequence[str] | None = None,
+        evaluation_config: EvaluationConfig | None = None,
+        feature_names: Sequence[str] | None = None,
+        include_data_quality: bool = True,
+        include_evaluation: bool = True,
+        include_robustness: bool = True,
+        include_perturbation: bool = True,
+        include_drift: bool = True,
+        include_explainability: bool = True,
+        advanced_config: AdvancedTestingConfig | None = None,
+        dataset_metadata: DatasetMetadata | None = None,
+        reference_dataset_metadata: DatasetMetadata | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> ModelAuditReport:
+        """Execute a complete end-to-end local model audit returning ModelAuditReport."""
+        self._ensure_open()
+        started_at = datetime.now(timezone.utc)
+        start_perf = time.perf_counter()
+
+        try:
+            adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+            model_meta = adapter.inspect_metadata()
+            resolved_names = feature_names or (
+                model_meta.input_features if model_meta.input_features else None
+            )
+            ds_meta = dataset_metadata or _infer_dataset_metadata(
+                X,
+                feature_names=resolved_names,
+                target_column=(
+                    evaluation_config.target_column if evaluation_config is not None else None
+                ),
+            )
+            eval_cfg = build_evaluation_config(
+                evaluation_config=evaluation_config,
+                task_type=task_type,
+                inferred_model_task=model_meta.task_type,
+                default_task=self.core_config.evaluation.default_task,
+                primary_metric=primary_metric,
+                additional_metrics=additional_metrics,
+                random_seed=self.core_config.evaluation.random_seed,
+            )
+
+            base_adv = advanced_config or self.sdk_config.advanced_testing
+            adv_cfg = base_adv.model_copy(
+                update={
+                    "run_data_quality": include_data_quality,
+                    "run_robustness": (
+                        include_robustness and (y is not None or y_current is not None)
+                    ),
+                    "run_perturbation": include_perturbation,
+                    "run_drift": include_drift and (X_current is not None),
+                    "run_explainability": include_explainability,
+                }
+            )
+
+            adv_res = self.advanced_testing_engine.run(
+                adapter,
+                X=X,
+                y=y,
+                X_reference=X_reference,
+                y_reference=y_reference,
+                X_current=X_current,
+                y_current=y_current,
+                evaluation_config=eval_cfg,
+                feature_names=resolved_names,
+                config=adv_cfg,
+                dataset_metadata=ds_meta,
+                reference_dataset_metadata=reference_dataset_metadata,
+            )
+
+            eval_res: EvaluationResult | None = adv_res.baseline_evaluation
+            if not include_evaluation:
+                eval_res = None
+            elif eval_res is None and (
+                eval_cfg.task_type == TaskType.CLUSTERING or y is not None
+            ):
+                eval_res = self.evaluation_engine.evaluate(
+                    adapter=adapter,
+                    X_test=X,
+                    y_test=y,
+                    config=eval_cfg,
+                    model_metadata=model_meta,
+                    dataset_metadata=ds_meta,
+                )
+
+            dq_res = adv_res.data_quality_result
+            metrics_map = eval_res.to_audit_result_metrics() if eval_res is not None else {}
+            warnings = list(adv_res.warnings)
+            if eval_res is not None and adv_res.baseline_evaluation is None:
+                warnings.extend(eval_res.warnings)
+            warnings = list(dict.fromkeys(warnings))
+
+            has_failures = bool(adv_res.failed_checks)
+            if has_failures or warnings:
+                status = AuditStatus.COMPLETED_WITH_WARNINGS
+            else:
+                status = AuditStatus.COMPLETED
+
+            completed_at = datetime.now(timezone.utc)
+            audit_contract = AuditResult(
+                model=model_meta,
+                dataset=ds_meta,
+                task_type=eval_cfg.task_type,
+                metrics=metrics_map,
+                status=status,
+                warnings=warnings,
+                diagnostics={"failed_checks": dict(adv_res.failed_checks)},
+                module_summaries={
+                    k: {"status": v.value} for k, v in adv_res.check_statuses.items()
+                },
+                started_at=started_at,
+                completed_at=completed_at,
+            )
+
+            scores: dict[str, float | None] = {
+                "data_quality_score": adv_res.scores.data_quality_score,
+                "robustness_score": adv_res.scores.robustness_score,
+                "prediction_stability_score": adv_res.scores.prediction_stability_score,
+                "drift_severity_score": adv_res.scores.data_drift_severity_score,
+            }
+            if metrics_map and eval_cfg.primary_metric in metrics_map:
+                scores[f"primary_metric.{eval_cfg.primary_metric}"] = metrics_map[
+                    eval_cfg.primary_metric
+                ]
+
+            return ModelAuditReport(
+                audit_id=audit_contract.audit_id,
+                model_metadata=model_meta,
+                dataset_metadata=ds_meta,
+                evaluation_config=eval_cfg,
+                audit_result=audit_contract,
+                data_quality=dq_res,
+                evaluation=eval_res,
+                advanced_testing=adv_res,
+                scores=scores,
+                findings=list(adv_res.findings),
+                recommendations=list(adv_res.recommendations),
+                warnings=warnings,
+                check_statuses=dict(adv_res.check_statuses),
+                execution_metadata={
+                    "execution_mode": self.core_config.project.execution_mode.value,
+                    "local_first": self.core_config.security.local_execution,
+                    "project_name": self.core_config.project.name,
+                },
+                duration_seconds=max(0.0, time.perf_counter() - start_perf),
+                audited_at=completed_at,
+            )
+        except MetrivaError:
+            raise
+        except Exception as exc:
+            raise SDKError(
+                f"Model audit failed: {exc}",
+                cause=exc,
+            ) from exc
+
+    def to_dict(self, result: Any, *, exclude_none: bool = False) -> dict[str, Any]:
+        """Serialize any SDK result into a strict JSON-safe dictionary."""
+        self._ensure_open()
+        return to_dict(result, exclude_none=exclude_none)
+
+    def to_json(
+        self,
+        result: Any,
+        *,
+        indent: int | None = None,
+        exclude_none: bool = False,
+    ) -> str:
+        """Serialize any SDK result into strict JSON."""
+        self._ensure_open()
+        resolved_indent = self.sdk_config.json_indent if indent is None else indent
+        return to_json(result, indent=resolved_indent, exclude_none=exclude_none)
+
+    def save_result(
+        self,
+        result: Any,
+        output_path: str | Path,
+        *,
+        indent: int | None = None,
+        exclude_none: bool = False,
+    ) -> Path:
+        """Save a serialized SDK result locally to disk."""
+        self._ensure_open()
+        resolved_indent = self.sdk_config.json_indent if indent is None else indent
+        return save_json(result, output_path, indent=resolved_indent, exclude_none=exclude_none)
+
+    def summarize(self, result: Any) -> str:
+        """Return a developer-friendly summary of any SDK result."""
+        self._ensure_open()
+        return summarize_result(result)
+
+
+__all__ = ["MetrivaClient"]

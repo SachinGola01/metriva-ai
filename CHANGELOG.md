@@ -8,6 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Phase 7 (`metriva` & `metriva.sdk`)**:
+  - Added production-ready `MetrivaClient` (context manager, reusable Core Engine instances, 4-tier `MetrivaConfig` / `SDKConfig` resolution, secret-safe logging, clean lifecycle tracking) in `metriva.sdk.client`.
+  - Added stateless public SDK functions (`load_model`, `inspect_model_artifact`, `evaluate_model`, `audit_data_quality`, `run_robustness_test`, `run_perturbation_analysis`, `detect_model_drift`, `explain_model`, `run_advanced_testing`, `audit_model`) with lazy PEP 562 top-level exports in `metriva.__init__`.
+  - Added `ModelAuditReport`, `.to_dict()`, `.to_json()`, and `.summary()` developer utilities on `MetrivaDomainModel`, strict JSON serialization helpers (`to_dict`, `to_json`, `save_json` rejecting `NaN`/`Infinity`), and `SDKError`/`SerializationError`.
+  - Added 6 runnable SDK scripts under `examples/`, comprehensive `docs/python-sdk.md`, and full `tests/sdk/` test coverage.
 - **Phase 6 (`metriva.robustness`, `metriva.drift`, `metriva.explainability`, `metriva.advanced_testing`)**:
   - Added non-mutating `PerturbationAnalyzer` and `RobustnessEngine` supporting numerical noise, small variations, feature masking, missing-value injection, scaling variations, categorical swaps, and distribution shifts with deterministic seeds, metric degradation respecting optimization direction, and weighted `0-100` `RobustnessScoreBreakdown`.
   - Added `DriftDetectionEngine` (`metriva.drift`) covering covariate data drift, missingness drift, prediction/probability drift, and labeled concept drift using quantile/categorical PSI, two-sample KS, Chi-square, base-2 Jensen-Shannon divergence, and Benjamini-Hochberg / Bonferroni multiple-comparison adjustments.

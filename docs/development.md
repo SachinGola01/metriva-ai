@@ -11,6 +11,7 @@ For detailed design references, see:
 - [Evaluation Engine](evaluation-engine.md)
 - [Data Quality & Leakage Detection](data-quality-and-leakage.md)
 - [Advanced Model Testing](advanced-model-testing.md)
+- [Python SDK Guide](python-sdk.md)
 
 ---
 

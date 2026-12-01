@@ -47,6 +47,14 @@ class MetrivaDomainModel(BaseModel):
         str_strip_whitespace=True,
     )
 
+    def to_dict(self, *, exclude_none: bool = False) -> dict[str, Any]:
+        """Serialize this contract into a JSON-safe Python dictionary."""
+        return dict(self.model_dump(mode="json", exclude_none=exclude_none))
+
+    def to_json(self, *, indent: int | None = None, exclude_none: bool = False) -> str:
+        """Serialize this contract into a strict JSON string."""
+        return str(self.model_dump_json(indent=indent, exclude_none=exclude_none))
+
 
 class EvaluationConfig(MetrivaDomainModel):
     """Configuration contract defining task, metrics, and evaluation parameters."""

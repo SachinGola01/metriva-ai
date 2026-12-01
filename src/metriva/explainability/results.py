@@ -147,6 +147,14 @@ class ExplainabilityResult(MetrivaDomainModel):
     def _check_ts(cls, value: datetime) -> datetime:
         return validate_timezone_aware(value, "explained_at")
 
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        top = [e.feature for e in self.global_importances[:3]]
+        return (
+            f"ExplainabilityResult | samples={self.sample_count} | "
+            f"methods={self.capability_report.methods_executed} | top_features={top}"
+        )
+
 
 __all__ = [
     "ExplainabilityCapabilityReport",

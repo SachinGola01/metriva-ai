@@ -1,8 +1,8 @@
-"""Python SDK interface layer for MetrivaAI.
+"""Production-ready Python SDK interface layer for MetrivaAI.
 
-Provides programmatic entry points backed by the shared Core Engine across
-Data Quality & Leakage Detection (Phase 5) and Advanced Model Testing (Phase 6).
-Full ``metriva.audit()`` model audit workflows remain planned for the SDK phase.
+Provides a lightweight, local-first programmatic client (``MetrivaClient``),
+stateless convenience functions, configuration integration, JSON serialization
+utilities, and SDK-facing exceptions backed strictly by the shared Core Engine.
 """
 
 from __future__ import annotations
@@ -11,19 +11,20 @@ from metriva.advanced_testing import (
     AdvancedTestingConfig,
     AdvancedTestingEngine,
     AdvancedTestingResult,
-    detect_model_drift,
-    explain_model,
-    run_advanced_testing,
-    run_perturbation_analysis,
-    run_robustness_test,
+    CheckStatus,
 )
-from metriva.data_quality import (
-    DataQualityConfig,
-    DataQualityEngine,
-    DataQualityResult,
-    audit_data_quality,
+from metriva.core.config import MetrivaConfig
+from metriva.core.enums import FrameworkType, SeverityLevel, TaskType
+from metriva.core.models import (
+    AuditConfig,
+    AuditResult,
+    DatasetMetadata,
+    EvaluationConfig,
+    ModelMetadata,
 )
+from metriva.data_quality import DataQualityConfig, DataQualityEngine, DataQualityResult
 from metriva.drift import DriftConfig, DriftDetectionEngine, DriftResult
+from metriva.evaluation import EvaluationEngine, EvaluationResult
 from metriva.explainability import ExplainabilityConfig, ExplainabilityEngine, ExplainabilityResult
 from metriva.robustness import (
     PerturbationAnalysisReport,
@@ -33,30 +34,120 @@ from metriva.robustness import (
     RobustnessEngine,
     RobustnessResult,
 )
+from metriva.sdk.api import (
+    audit_data_quality,
+    audit_model,
+    detect_model_drift,
+    evaluate_model,
+    explain_model,
+    inspect_model_artifact,
+    load_model,
+    load_sdk_config,
+    run_advanced_testing,
+    run_perturbation_analysis,
+    run_robustness_test,
+)
+from metriva.sdk.client import MetrivaClient
+from metriva.sdk.config import SDKConfig, resolve_sdk_config
+from metriva.sdk.exceptions import (
+    AdapterDetectionError,
+    AdapterError,
+    AdvancedTestingError,
+    ConfigurationError,
+    DataQualityError,
+    DatasetError,
+    DriftDetectionError,
+    EvaluationError,
+    ExplainabilityError,
+    LeakageAnalysisError,
+    MetrivaError,
+    MissingDependencyError,
+    ModelError,
+    ModelLoadError,
+    PerturbationError,
+    ReportingError,
+    RobustnessError,
+    SDKError,
+    SecurityError,
+    SerializationError,
+    UnsupportedModelError,
+    ValidationError,
+)
+from metriva.sdk.results import ModelAuditReport, summarize_result
+from metriva.sdk.serialization import save_json, to_dict, to_json
+from metriva.sdk.utils import get_environment_info
 
 __all__ = [
+    "AdapterDetectionError",
+    "AdapterError",
     "AdvancedTestingConfig",
     "AdvancedTestingEngine",
+    "AdvancedTestingError",
     "AdvancedTestingResult",
+    "AuditConfig",
+    "AuditResult",
+    "CheckStatus",
+    "ConfigurationError",
     "DataQualityConfig",
     "DataQualityEngine",
+    "DataQualityError",
     "DataQualityResult",
+    "DatasetError",
+    "DatasetMetadata",
     "DriftConfig",
     "DriftDetectionEngine",
+    "DriftDetectionError",
     "DriftResult",
+    "EvaluationConfig",
+    "EvaluationEngine",
+    "EvaluationError",
+    "EvaluationResult",
     "ExplainabilityConfig",
     "ExplainabilityEngine",
+    "ExplainabilityError",
     "ExplainabilityResult",
+    "FrameworkType",
+    "LeakageAnalysisError",
+    "MetrivaClient",
+    "MetrivaConfig",
+    "MetrivaError",
+    "MissingDependencyError",
+    "ModelAuditReport",
+    "ModelError",
+    "ModelLoadError",
+    "ModelMetadata",
     "PerturbationAnalysisReport",
     "PerturbationAnalyzer",
     "PerturbationConfig",
+    "PerturbationError",
+    "ReportingError",
     "RobustnessConfig",
     "RobustnessEngine",
+    "RobustnessError",
     "RobustnessResult",
+    "SDKConfig",
+    "SDKError",
+    "SecurityError",
+    "SerializationError",
+    "SeverityLevel",
+    "TaskType",
+    "UnsupportedModelError",
+    "ValidationError",
     "audit_data_quality",
+    "audit_model",
     "detect_model_drift",
+    "evaluate_model",
     "explain_model",
+    "get_environment_info",
+    "inspect_model_artifact",
+    "load_model",
+    "load_sdk_config",
+    "resolve_sdk_config",
     "run_advanced_testing",
     "run_perturbation_analysis",
     "run_robustness_test",
+    "save_json",
+    "summarize_result",
+    "to_dict",
+    "to_json",
 ]

@@ -197,6 +197,18 @@ class EvaluationResult(MetrivaDomainModel):
         """Return finite computed metrics compatible with Phase 2 ``AuditResult.metrics``."""
         return {key: val for key, val in self.metrics.items() if val is not None}
 
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        metric_parts = [
+            f"{k}={v:.4f}" if v is not None else f"{k}=undefined"
+            for k, v in self.metrics.items()
+        ]
+        metrics_str = ", ".join(metric_parts) if metric_parts else "none"
+        return (
+            f"EvaluationResult [{self.task_type.value}] | samples={self.sample_count} | "
+            f"metrics: {metrics_str} | warnings={len(self.warnings)}"
+        )
+
 
 __all__ = [
     "CalibrationCurveData",

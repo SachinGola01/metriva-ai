@@ -223,6 +223,16 @@ class DriftResult(MetrivaDomainModel):
     def _check_ts(cls, value: datetime) -> datetime:
         return validate_timezone_aware(value, "detected_at")
 
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        return (
+            f"DriftResult | severity={self.score.drift_severity_score:.1f}/100 | "
+            f"drifted_features={self.data_drift.drifted_feature_count}/"
+            f"{self.data_drift.tested_feature_count} | "
+            f"prediction_drifted={self.prediction_drift.drifted} | "
+            f"concept_suspected={self.concept_drift.concept_drift_suspected}"
+        )
+
 
 __all__ = [
     "ConceptDriftReport",

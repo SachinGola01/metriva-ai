@@ -176,6 +176,19 @@ class PerturbationAnalysisReport(MetrivaDomainModel):
     def _check_ts(cls, value: datetime) -> datetime:
         return validate_timezone_aware(value, "analyzed_at")
 
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        stab = (
+            f"{self.prediction_stability_score:.1f}/100"
+            if self.prediction_stability_score is not None
+            else "n/a"
+        )
+        return (
+            f"PerturbationAnalysisReport | stability={stab} | "
+            f"experiments={len(self.experiments)} | "
+            f"sensitive_features={self.most_sensitive_features}"
+        )
+
 
 class RobustnessScenarioResult(MetrivaDomainModel):
     """Baseline vs. perturbed evaluation comparison for one robustness scenario."""
@@ -274,6 +287,15 @@ class RobustnessResult(MetrivaDomainModel):
     @classmethod
     def _check_ts(cls, value: datetime) -> datetime:
         return validate_timezone_aware(value, "tested_at")
+
+    def summary(self) -> str:
+        """Return a readable summary string for scripts and notebooks."""
+        applied = sum(1 for s in self.scenarios if s.applied)
+        return (
+            f"RobustnessResult | score={self.score.overall_score:.1f}/100 | "
+            f"scenarios_applied={applied}/{len(self.scenarios)} | "
+            f"findings={len(self.findings)}"
+        )
 
 
 __all__ = [
