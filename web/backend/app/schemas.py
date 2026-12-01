@@ -167,6 +167,18 @@ class AgentStatusResponse(MetrivaDomainModel):
     server_execution_enabled: bool = False
 
 
+class AgentUploadSessionResponse(MetrivaDomainModel):
+    """Ephemeral localhost session descriptor enabling direct browser-to-agent upload."""
+
+    agent_id: str
+    base_url: str
+    access_token: str
+    max_model_size_mb: int = 500
+    max_dataset_size_mb: int = 100
+    approved_roots: list[str] = Field(default_factory=list)
+    execution_mode: WebExecutionMode = WebExecutionMode.LOCAL_FIRST
+
+
 class DashboardOverviewResponse(MetrivaDomainModel):
     """Real aggregated dashboard metrics derived strictly from persisted audit records."""
 
@@ -185,6 +197,7 @@ class DashboardOverviewResponse(MetrivaDomainModel):
 
 __all__ = [
     "AgentStatusResponse",
+    "AgentUploadSessionResponse",
     "AuditStatusResponse",
     "CreateAuditRequest",
     "CreateComparisonRequest",

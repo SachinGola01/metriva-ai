@@ -30,6 +30,8 @@ class LocalAgentConfig(MetrivaDomainModel):
     token_ttl_seconds: int = Field(default=3600, ge=30, le=86400)
     max_workers: int = Field(default=2, ge=1, le=8)
     max_model_size_mb: int = Field(default=DEFAULT_MAX_MODEL_SIZE_MB, ge=1)
+    max_dataset_size_mb: int = Field(default=100, ge=1, le=2048)
+    upload_subdir: str = ".metriva_uploads"
     trust_pickle_default: bool = False
     telemetry_enabled: bool = False
     storage_db_path: Path = Field(default_factory=lambda: Path(".metriva/agent_state.db"))

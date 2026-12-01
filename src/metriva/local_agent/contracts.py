@@ -162,6 +162,41 @@ class AgentJobResultResponse(MetrivaDomainModel):
     error_message: str | None = None
 
 
+class AgentUploadModelResponse(MetrivaDomainModel):
+    """Safe metadata returned after storing an uploaded model locally inside approved workspace."""
+
+    resolved_path: str
+    filename: str
+    sanitized_filename: str
+    size_bytes: int = Field(ge=0)
+    detected_format: str
+    inferred_framework: str = "unknown"
+    candidate_frameworks: list[str] = Field(default_factory=list)
+    missing_dependencies: list[str] = Field(default_factory=list)
+    requires_trust_opt_in: bool = True
+    sha256_prefix: str | None = None
+    warnings: list[str] = Field(default_factory=list)
+    overwritten: bool = False
+
+
+class AgentUploadDatasetResponse(MetrivaDomainModel):
+    """Safe metadata and bounded schema preview after saving an uploaded dataset locally."""
+
+    resolved_path: str
+    filename: str
+    sanitized_filename: str
+    domain: str = "tabular"
+    dataset_format: str = "csv"
+    size_bytes: int = Field(ge=0)
+    row_count: int | None = None
+    feature_count: int | None = None
+    feature_names: list[str] = Field(default_factory=list)
+    timestamp_column: str | None = None
+    preview_rows: list[dict[str, Any]] = Field(default_factory=list)
+    warnings: list[str] = Field(default_factory=list)
+    overwritten: bool = False
+
+
 __all__ = [
     "AgentAuditSubmitRequest",
     "AgentCompareSubmitRequest",
@@ -174,5 +209,7 @@ __all__ = [
     "AgentJobStatusResponse",
     "AgentPairRequest",
     "AgentPairResponse",
+    "AgentUploadDatasetResponse",
+    "AgentUploadModelResponse",
     "AgentVersionResponse",
 ]

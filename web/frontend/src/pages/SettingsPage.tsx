@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
 import { api } from "../services/api";
 import type { SettingsPayload } from "../types/api";
@@ -58,7 +59,10 @@ export const SettingsPage: React.FC<Props> = ({
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <h2 className="text-base font-semibold">Local Agent Status &amp; Pairing</h2>
+          <div className="flex items-center gap-1">
+            <h2 className="text-base font-semibold">Local Agent Status &amp; Pairing</h2>
+            <InfoTooltip text="In Local-First Mode, uploaded models and datasets travel directly to this paired agent over localhost and stay inside your approved workspace directory." />
+          </div>
           <p className="mt-1 text-xs text-slate-500">
             Start locally with <code>metriva agent start --workspace ./your_workspace</code> and
             enter the displayed pairing secret once.

@@ -21,6 +21,7 @@ export interface RegisteredModel {
   requires_trust_opt_in: boolean;
   trust_approved: boolean;
   inspection_status: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
 }
 
@@ -39,7 +40,49 @@ export interface RegisteredDataset {
   timestamp_column: string | null;
   text_column: string | null;
   validation_status: string;
+  metadata?: Record<string, unknown>;
   created_at: string;
+}
+
+export interface AgentUploadSession {
+  agent_id: string;
+  base_url: string;
+  access_token: string;
+  max_model_size_mb: number;
+  max_dataset_size_mb: number;
+  approved_roots: string[];
+  execution_mode: ExecutionMode;
+}
+
+export interface AgentUploadModelResponse {
+  resolved_path: string;
+  filename: string;
+  sanitized_filename: string;
+  size_bytes: number;
+  detected_format: string;
+  inferred_framework: string;
+  candidate_frameworks: string[];
+  missing_dependencies: string[];
+  requires_trust_opt_in: boolean;
+  sha256_prefix: string | null;
+  warnings: string[];
+  overwritten: boolean;
+}
+
+export interface AgentUploadDatasetResponse {
+  resolved_path: string;
+  filename: string;
+  sanitized_filename: string;
+  domain: string;
+  dataset_format: string;
+  size_bytes: number;
+  row_count: number | null;
+  feature_count: number | null;
+  feature_names: string[];
+  timestamp_column: string | null;
+  preview_rows: Array<Record<string, unknown>>;
+  warnings: string[];
+  overwritten: boolean;
 }
 
 export interface WebAuditRecord {

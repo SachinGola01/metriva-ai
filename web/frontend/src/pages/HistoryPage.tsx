@@ -1,4 +1,5 @@
 import React from "react";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
 import { api } from "../services/api";
 import type { WebAuditRecord } from "../types/api";
@@ -36,39 +37,64 @@ export const HistoryPage: React.FC<Props> = ({
     return matchSearch && matchStatus && matchDomain;
   });
 
+  const hasFilters = Boolean(search || statusFilter || domainFilter);
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-3 dark:border-slate-800 dark:bg-slate-900">
-        <input
-          type="search"
-          value={search}
-          onChange={(e) => onSearchChange(e.target.value)}
-          placeholder="Filter by model name or audit ID..."
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        />
-        <select
-          value={statusFilter}
-          onChange={(e) => onStatusFilterChange(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        >
-          <option value="">All Statuses</option>
-          <option value="completed">Completed</option>
-          <option value="completed_with_warnings">Completed With Warnings</option>
-          <option value="running">Running</option>
-          <option value="failed">Failed</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
-        <select
-          value={domainFilter}
-          onChange={(e) => onDomainFilterChange(e.target.value)}
-          className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-        >
-          <option value="">All Domains</option>
-          <option value="tabular">Tabular</option>
-          <option value="vision">Vision</option>
-          <option value="nlp">NLP</option>
-          <option value="time_series">Time Series</option>
-        </select>
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-1 text-xs font-medium text-slate-600 dark:text-slate-300">
+            <span>
+              Showing {filtered.length} of {audits.length} audit record(s)
+            </span>
+            <InfoTooltip text="Click Inspect on any completed audit to open its Health Score, charts, recommendations, and export buttons." />
+          </div>
+          {hasFilters && (
+            <button
+              type="button"
+              onClick={() => {
+                onSearchChange("");
+                onStatusFilterChange("");
+                onDomainFilterChange("");
+              }}
+              className="text-xs font-medium text-sky-600 hover:underline dark:text-sky-400"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <input
+            type="search"
+            value={search}
+            onChange={(e) => onSearchChange(e.target.value)}
+            placeholder="Filter by model name or audit ID..."
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          />
+          <select
+            value={statusFilter}
+            onChange={(e) => onStatusFilterChange(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          >
+            <option value="">All Statuses</option>
+            <option value="completed">Completed</option>
+            <option value="completed_with_warnings">Completed With Warnings</option>
+            <option value="running">Running</option>
+            <option value="failed">Failed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+          <select
+            value={domainFilter}
+            onChange={(e) => onDomainFilterChange(e.target.value)}
+            className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          >
+            <option value="">All Domains</option>
+            <option value="tabular">Tabular</option>
+            <option value="vision">Vision</option>
+            <option value="nlp">NLP</option>
+            <option value="time_series">Time Series</option>
+          </select>
+        </div>
       </div>
 
       <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-sm dark:border-slate-800 dark:bg-slate-900">

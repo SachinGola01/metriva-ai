@@ -1,4 +1,5 @@
 import React from "react";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
 import type { DashboardOverview } from "../types/api";
 
@@ -18,7 +19,19 @@ export const DashboardPage: React.FC<Props> = ({
   onNavigate,
 }) => {
   if (loading && !data) {
-    return <div className="p-6 text-sm text-slate-500">Loading dashboard metrics...</div>;
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          {[0, 1, 2, 3].map((idx) => (
+            <div
+              key={idx}
+              className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900"
+            />
+          ))}
+        </div>
+        <div className="p-2 text-sm text-slate-500">Loading dashboard metrics...</div>
+      </div>
+    );
   }
   if (error && !data) {
     return (
@@ -31,19 +44,79 @@ export const DashboardPage: React.FC<Props> = ({
 
   const avgHealth =
     data.average_health_score !== null ? `${data.average_health_score.toFixed(1)}/100` : "N/A";
+  const agentConnected = data.agent_status.connected || data.agent_status.status === "connected";
 
   return (
     <div className="space-y-6">
+      <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-base font-semibold">Quick Workflow</h2>
+              <StatusBadge value={data.agent_status.execution_mode_default || "local_first"} />
+            </div>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              Start by uploading or selecting a local ML model and dataset, then run a local-first audit
+              through the MetrivaAI Core Engine.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => onNavigate("models")}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              1. Upload Model
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("datasets")}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+            >
+              2. Add Dataset
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate("new-audit")}
+              className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-sky-700"
+            >
+              3. Run Audit
+            </button>
+          </div>
+        </div>
+        {!agentConnected && (
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+            <span>
+              Local Agent is currently offline. Pair it in Settings so uploads and audits stay on your
+              machine.
+            </span>
+            <button
+              type="button"
+              onClick={() => onNavigate("settings")}
+              className="font-semibold underline hover:no-underline"
+            >
+              Pair in Settings
+            </button>
+          </div>
+        )}
+      </div>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium uppercase text-slate-500">Total Audits</div>
+          <div className="flex items-center text-xs font-medium uppercase text-slate-500">
+            <span>Total Audits</span>
+            <InfoTooltip text="Total audit jobs tracked in your workspace database, including active and completed runs." />
+          </div>
           <div className="mt-2 text-3xl font-semibold">{data.total_audits}</div>
           <div className="mt-1 text-xs text-slate-500">
             Active now: {data.active_audits}
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium uppercase text-slate-500">Successful Audits</div>
+          <div className="flex items-center text-xs font-medium uppercase text-slate-500">
+            <span>Successful Audits</span>
+            <InfoTooltip text="Audits that completed and produced a Model Health Score and interactive report." />
+          </div>
           <div className="mt-2 text-3xl font-semibold text-emerald-600 dark:text-emerald-400">
             {data.successful_audits}
           </div>
@@ -52,14 +125,20 @@ export const DashboardPage: React.FC<Props> = ({
           </div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium uppercase text-slate-500">Failed Audits</div>
+          <div className="flex items-center text-xs font-medium uppercase text-slate-500">
+            <span>Failed Audits</span>
+            <InfoTooltip text="Only genuine engine or validation failures are counted here—no synthetic placeholder metrics." />
+          </div>
           <div className="mt-2 text-3xl font-semibold text-rose-600 dark:text-rose-400">
             {data.failed_audits}
           </div>
           <div className="mt-1 text-xs text-slate-500">Real failure telemetry only</div>
         </div>
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-          <div className="text-xs font-medium uppercase text-slate-500">Avg Health Score</div>
+          <div className="flex items-center text-xs font-medium uppercase text-slate-500">
+            <span>Avg Health Score</span>
+            <InfoTooltip text="Mean 0–100 Model Health Score across completed audits in this workspace." />
+          </div>
           <div className="mt-2 text-3xl font-semibold text-sky-600 dark:text-sky-400">
             {avgHealth}
           </div>
@@ -82,9 +161,9 @@ export const DashboardPage: React.FC<Props> = ({
             </button>
           </div>
           {data.recent_audits.length === 0 ? (
-            <p className="text-sm text-slate-500">
+            <div className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500 dark:border-slate-700">
               No audits executed yet. Register a model &amp; dataset or launch a new audit.
-            </p>
+            </div>
           ) : (
             <div className="space-y-2">
               {data.recent_audits.map((a) => (

@@ -8,6 +8,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
 import { api } from "../services/api";
 import type {
@@ -89,7 +90,18 @@ export const ComparisonPage: React.FC<Props> = ({
         onSubmit={handleCompare}
         className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
-        <h2 className="text-base font-semibold">Compare Multiple Models</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <div className="flex items-center gap-1">
+              <h2 className="text-base font-semibold">Compare Multiple Models</h2>
+              <InfoTooltip text="Evaluates 2+ registered models on the same dataset and ranks them using the MetrivaAI Comparison Engine." />
+            </div>
+            <p className="mt-0.5 text-xs text-slate-500">
+              Select two or more models to benchmark side-by-side health, accuracy, and ranking tradeoffs.
+            </p>
+          </div>
+          <StatusBadge value={mode} />
+        </div>
         {error && (
           <div className="rounded-lg bg-rose-50 p-3 text-xs text-rose-700 dark:bg-rose-950/50 dark:text-rose-300">
             {error}
@@ -98,22 +110,34 @@ export const ComparisonPage: React.FC<Props> = ({
 
         <div>
           <div className="mb-2 text-xs font-medium text-slate-600 dark:text-slate-300">
-            Select 2+ Registered Models
+            Select 2+ Registered Models ({selectedIds.length} selected)
           </div>
+          {models.length < 2 && (
+            <div className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-300">
+              Register at least 2 models on the Models page to unlock side-by-side comparison.
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {models.map((m) => (
               <label
                 key={m.model_id}
-                className="flex items-center gap-2 rounded-lg border border-slate-200 p-2.5 text-sm dark:border-slate-800"
+                className={`flex cursor-pointer items-center justify-between gap-2 rounded-lg border p-2.5 text-sm transition ${
+                  selectedIds.includes(m.model_id)
+                    ? "border-sky-500 bg-sky-50/70 dark:border-sky-600 dark:bg-sky-950/30"
+                    : "border-slate-200 hover:bg-slate-50 dark:border-slate-800 dark:hover:bg-slate-800/40"
+                }`}
               >
-                <input
-                  type="checkbox"
-                  checked={selectedIds.includes(m.model_id)}
-                  onChange={() => toggleModel(m.model_id)}
-                />
-                <span>
-                  {m.name} ({m.artifact_format})
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(m.model_id)}
+                    onChange={() => toggleModel(m.model_id)}
+                  />
+                  <span>
+                    {m.name} ({m.artifact_format})
+                  </span>
                 </span>
+                <span className="text-[11px] text-slate-500">{m.framework}</span>
               </label>
             ))}
           </div>

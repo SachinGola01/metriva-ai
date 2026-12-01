@@ -7,9 +7,12 @@ import {
   History,
   LayoutDashboard,
   PlayCircle,
+  RefreshCw,
   Settings,
   ShieldCheck,
+  WifiOff,
 } from "lucide-react";
+import { InfoTooltip } from "./components/InfoTooltip";
 import { StatusBadge } from "./components/StatusBadge";
 import {
   DEMO_AUDITS,
@@ -37,14 +40,14 @@ import type {
 } from "./types/api";
 
 const NAV_ITEMS = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "models", label: "Models", icon: Box },
-  { id: "datasets", label: "Datasets", icon: Database },
-  { id: "new-audit", label: "New Audit", icon: PlayCircle },
-  { id: "results", label: "Audit Results", icon: Activity },
-  { id: "comparison", label: "Model Comparison", icon: BarChart3 },
-  { id: "history", label: "Audit History", icon: History },
-  { id: "settings", label: "Settings", icon: Settings },
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, subtitle: "Health overview, agent status, and recent runs" },
+  { id: "models", label: "Models", icon: Box, subtitle: "Select, upload, inspect, and manage local ML models" },
+  { id: "datasets", label: "Datasets", icon: Database, subtitle: "Upload or register evaluation & drift datasets locally" },
+  { id: "new-audit", label: "New Audit", icon: PlayCircle, subtitle: "Configure and run a local-first ML audit pipeline" },
+  { id: "results", label: "Audit Results", icon: Activity, subtitle: "Inspect Model Health Score, metrics, and reports" },
+  { id: "comparison", label: "Model Comparison", icon: BarChart3, subtitle: "Benchmark and rank multiple candidate models" },
+  { id: "history", label: "Audit History", icon: History, subtitle: "Search and revisit historical audit runs" },
+  { id: "settings", label: "Settings", icon: Settings, subtitle: "Local Agent pairing, storage retention, and UI preferences" },
 ];
 
 export const App: React.FC = () => {
@@ -162,11 +165,16 @@ export const App: React.FC = () => {
     }
   };
 
+  const currentNav = NAV_ITEMS.find((n) => n.id === activeTab);
+  const agentOnline = dashboard?.agent_status.connected ?? false;
+
   return (
-    <div className="flex min-h-screen flex-col md:flex-row">
-      <aside className="w-full border-b border-slate-200 bg-white p-4 md:w-64 md:border-b-0 md:border-r dark:border-slate-800 dark:bg-slate-900">
-        <div className="mb-6 flex items-center gap-2.5">
-          <ShieldCheck className="h-6 w-6 text-sky-600" />
+    <div className="flex min-h-screen flex-col bg-slate-50 text-slate-900 md:flex-row dark:bg-slate-950 dark:text-slate-100">
+      <aside className="w-full shrink-0 border-b border-slate-200 bg-white p-5 md:w-68 md:border-b-0 md:border-r dark:border-slate-800 dark:bg-slate-900">
+        <div className="mb-7 flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-600 text-white shadow-sm">
+            <ShieldCheck className="h-5 w-5" />
+          </div>
           <div>
             <div className="text-base font-bold tracking-tight">MetrivaAI</div>
             <div className="text-xs text-slate-500">Local-First ML Auditing</div>
@@ -182,51 +190,84 @@ export const App: React.FC = () => {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveTab(item.id)}
-                className={`flex w-full items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition ${
+                className={`flex w-full items-center gap-2.5 rounded-xl px-3.5 py-2.5 text-sm font-medium transition ${
                   active
-                    ? "bg-sky-50 text-sky-700 dark:bg-sky-950/60 dark:text-sky-300"
+                    ? "bg-sky-600 text-white shadow-sm"
                     : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                 }`}
               >
-                <Icon className="h-4 w-4" />
+                <Icon className="h-4 w-4 shrink-0" />
                 <span>{item.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <div className="mt-8 rounded-lg border border-slate-200 p-3 text-xs dark:border-slate-800">
-          <div className="font-semibold text-slate-600 dark:text-slate-300">Execution Posture</div>
-          <div className="mt-1.5 flex items-center justify-between">
-            <span>Mode:</span>
+        <div className="mt-7 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 text-xs dark:border-slate-800 dark:bg-slate-800/40">
+          <div className="flex items-center font-semibold text-slate-700 dark:text-slate-200">
+            Execution Posture
+            <InfoTooltip text="Mode A (Local-First) keeps all models and datasets on your computer using your localhost Local Agent. MetrivaAI never silently switches to remote server uploads." />
+          </div>
+          <div className="mt-2.5 flex items-center justify-between">
+            <span className="text-slate-500">Mode:</span>
             <StatusBadge value={settings?.default_execution_mode ?? "local_first"} />
           </div>
-          <div className="mt-1.5 flex items-center justify-between">
-            <span>Agent:</span>
+          <div className="mt-2 flex items-center justify-between">
+            <span className="text-slate-500">Agent:</span>
             <StatusBadge value={dashboard?.agent_status.status ?? "disconnected"} />
           </div>
+          {!agentOnline && !demoMode && (
+            <button
+              type="button"
+              onClick={() => setActiveTab("settings")}
+              className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] font-medium text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+            >
+              <WifiOff className="h-3.5 w-3.5" />
+              Connect Local Agent
+            </button>
+          )}
         </div>
       </aside>
 
-      <main className="flex-1 p-4 md:p-8">
-        <header className="mb-6 flex flex-wrap items-center justify-between gap-3">
+      <main className="min-w-0 flex-1 p-5 md:p-8">
+        <header className="mb-6 flex flex-wrap items-center justify-between gap-4 border-b border-slate-200/80 pb-5 dark:border-slate-800">
           <div>
             <h1 className="text-2xl font-bold tracking-tight">
-              {NAV_ITEMS.find((n) => n.id === activeTab)?.label ?? "MetrivaAI"}
+              {currentNav?.label ?? "MetrivaAI"}
             </h1>
-            <p className="text-xs text-slate-500">
-              Shared Core Engine · Zero Hidden Telemetry · Python &amp; Local Agent Backed
+            <p className="mt-1 text-xs text-slate-500">
+              {currentNav?.subtitle ??
+                "Shared Core Engine · Zero Hidden Telemetry · Local Agent Backed"}
             </p>
           </div>
-          {demoMode && (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
-              DEVELOPMENT DEMO MODE (Synthetic Data Only)
-            </div>
-          )}
+          <div className="flex flex-wrap items-center gap-2.5">
+            {demoMode && (
+              <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300">
+                DEVELOPMENT DEMO MODE (Synthetic Data Only)
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={loadAll}
+              disabled={loading}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-sm hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
+              Refresh
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab("new-audit")}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-1.5 text-xs font-medium text-white shadow-sm hover:bg-sky-700"
+            >
+              <PlayCircle className="h-3.5 w-3.5" />
+              Launch New Audit
+            </button>
+          </div>
         </header>
 
         {error && activeTab !== "dashboard" && (
-          <div className="mb-4 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
+          <div className="mb-5 rounded-xl border border-rose-300 bg-rose-50 p-3.5 text-xs text-rose-800 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300">
             Backend connection / API error: {error}
           </div>
         )}
@@ -244,16 +285,22 @@ export const App: React.FC = () => {
           <ModelsPage
             models={models}
             audits={audits}
+            agentStatus={dashboard?.agent_status ?? null}
+            maxUploadSizeMb={settings?.max_upload_size_mb ?? 500}
             serverEnabled={settings?.allow_server_execution ?? false}
             onRefresh={loadAll}
+            onOpenSettings={() => setActiveTab("settings")}
             demoMode={demoMode}
           />
         )}
         {activeTab === "datasets" && (
           <DatasetsPage
             datasets={datasets}
+            agentStatus={dashboard?.agent_status ?? null}
+            maxUploadSizeMb={settings?.max_upload_size_mb ?? 100}
             serverEnabled={settings?.allow_server_execution ?? false}
             onRefresh={loadAll}
+            onOpenSettings={() => setActiveTab("settings")}
             demoMode={demoMode}
           />
         )}
@@ -268,6 +315,7 @@ export const App: React.FC = () => {
               setActiveTab("results");
               loadAll();
             }}
+            onNavigate={setActiveTab}
             demoMode={demoMode}
           />
         )}

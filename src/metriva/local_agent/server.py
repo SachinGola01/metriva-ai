@@ -6,7 +6,7 @@ import importlib
 import importlib.util
 from typing import Any
 
-from metriva.core.exceptions import MetrivaError, SecurityError
+from metriva.core.exceptions import MetrivaError, SecurityError, ValidationError
 from metriva.local_agent.config import LocalAgentConfig
 from metriva.local_agent.contracts import (
     AgentAuditSubmitRequest,
@@ -37,6 +37,8 @@ def create_local_agent_app(
     responses = importlib.import_module("fastapi.responses")
     base_mw = importlib.import_module("starlette.middleware.base")
     FastAPI = fastapi.FastAPI
+    File = fastapi.File
+    Form = fastapi.Form
     Header = fastapi.Header
     CORSMiddleware = cors.CORSMiddleware
     JSONResponse = responses.JSONResponse
@@ -80,11 +82,18 @@ def create_local_agent_app(
         status_code = 401 if ("token" in msg_l or "authorization" in msg_l) else 403
         return JSONResponse(status_code=status_code, content=exc.to_dict())
 
+    async def _val_err(_request: Any, exc: ValidationError) -> Any:
+        code = 409 if exc.context.get("code") == "duplicate_filename" else 422
+        return JSONResponse(status_code=code, content=exc.to_dict())
+
     async def _metriva_err(_request: Any, exc: MetrivaError) -> Any:
         return JSONResponse(status_code=400, content=exc.to_dict())
 
     app.add_exception_handler(SecurityError, _sec_err)
+    app.add_exception_handler(ValidationError, _val_err)
     app.add_exception_handler(MetrivaError, _metriva_err)
+
+    upload_file_param = File(...)
 
     def _require_auth(authorization: str | None) -> None:
         active_exec.authenticate_header(authorization)
@@ -111,6 +120,40 @@ def create_local_agent_app(
     ) -> Any:
         _require_auth(authorization)
         return active_exec.inspect_local_model(body.model_path)
+
+    async def post_upload_model(
+        file: Any = upload_file_param,
+        overwrite: bool = Form(default=False),
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        data = await file.read()
+        return active_exec.save_uploaded_model(
+            filename=str(file.filename or ""),
+            content=data,
+            overwrite=overwrite,
+        ).model_dump(mode="json")
+
+    async def post_upload_dataset(
+        file: Any = upload_file_param,
+        domain: str = Form(default="tabular"),
+        target_column: str | None = Form(default=None),
+        text_column: str | None = Form(default=None),
+        timestamp_column: str | None = Form(default=None),
+        overwrite: bool = Form(default=False),
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        data = await file.read()
+        return active_exec.save_uploaded_dataset(
+            filename=str(file.filename or ""),
+            content=data,
+            domain=domain,
+            target_column=target_column,
+            text_column=text_column,
+            timestamp_column=timestamp_column,
+            overwrite=overwrite,
+        ).model_dump(mode="json")
 
     def post_inspect_dataset(
         body: AgentInspectDatasetRequest,
@@ -190,6 +233,8 @@ def create_local_agent_app(
     app.add_api_route("/heartbeat", post_heartbeat, methods=["POST"])
     app.add_api_route("/inspect/model", post_inspect_model, methods=["POST"])
     app.add_api_route("/inspect/dataset", post_inspect_dataset, methods=["POST"])
+    app.add_api_route("/upload/model", post_upload_model, methods=["POST"], status_code=201)
+    app.add_api_route("/upload/dataset", post_upload_dataset, methods=["POST"], status_code=201)
     app.add_api_route("/audits", post_audit, methods=["POST"], status_code=202)
     app.add_api_route("/audits/{audit_id}", get_audit, methods=["GET"])
     app.add_api_route("/audits/{audit_id}/status", get_audit_status, methods=["GET"])

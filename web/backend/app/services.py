@@ -56,6 +56,7 @@ from metriva.storage import (
 from web.backend.app.config import BackendSettings
 from web.backend.app.schemas import (
     AgentStatusResponse,
+    AgentUploadSessionResponse,
     AuditStatusResponse,
     CreateAuditRequest,
     CreateComparisonRequest,
@@ -252,6 +253,53 @@ class WebPlatformService:
             server_execution_enabled=self.settings.allow_server_execution,
         )
 
+    def get_agent_upload_session(self) -> AgentUploadSessionResponse:
+        """Return localhost upload URL + ephemeral bearer token without persisting credentials."""
+        if self._local_agent_exec is not None:
+            h = self._local_agent_exec.health()
+            latest = self.repo.get_latest_agent()
+            token = (
+                self._agent_bearer_tokens.get(latest.agent_id)
+                if latest is not None
+                else None
+            )
+            if not token:
+                token, _ = self._local_agent_exec.token_manager.issue(
+                    agent_id=self._local_agent_exec.agent_id,
+                    ttl_seconds=300,
+                    scopes=["agent:execute", "agent:read"],
+                )
+            return AgentUploadSessionResponse(
+                agent_id=h.agent_id,
+                base_url=f"http://{h.bind_host}:{h.port}",
+                access_token=token,
+                max_model_size_mb=self._local_agent_exec.config.max_model_size_mb,
+                max_dataset_size_mb=self._local_agent_exec.config.max_dataset_size_mb,
+                approved_roots=[
+                    str(p) for p in self._local_agent_exec.config.approved_directories
+                ],
+            )
+
+        agent = self.repo.get_latest_agent()
+        if agent is None or agent.status != "online":
+            raise SecurityError(
+                "No Local Agent is connected. Start `metriva agent start` and pair it in "
+                "Settings before uploading local models or datasets."
+            )
+        token = self._agent_bearer_tokens.get(agent.agent_id)
+        if not token:
+            raise SecurityError(
+                "Local Agent session token is unavailable; re-pair the Local Agent in Settings."
+            )
+        return AgentUploadSessionResponse(
+            agent_id=agent.agent_id,
+            base_url=agent.base_url,
+            access_token=token,
+            max_model_size_mb=500,
+            max_dataset_size_mb=100,
+            approved_roots=list(agent.approved_roots),
+        )
+
     # ----------------------------------------------------------- Models CRUD
     def _ensure_server_mode_enabled(self) -> None:
         if not self.settings.allow_server_execution:
@@ -311,9 +359,21 @@ class WebPlatformService:
             inspected["resolved_path"] = str(scoped)
 
         resolved_p = Path(str(inspected.get("resolved_path") or req.local_path))
+        cands = [str(fw) for fw in inspected.get("candidate_frameworks") or []]
+        inferred_fw = (
+            req.framework
+            or str(inspected.get("inferred_framework") or (cands[0] if cands else "unknown"))
+        )
+        merged_meta = dict(req.metadata)
+        if inspected.get("missing_dependencies"):
+            merged_meta["missing_dependencies"] = list(inspected["missing_dependencies"])
+        if inspected.get("warnings"):
+            merged_meta["warnings"] = list(inspected["warnings"])
+        if cands:
+            merged_meta["candidate_frameworks"] = cands
         record = RegisteredModelRecord(
             name=req.name or resolved_p.stem,
-            framework=req.framework or str(inspected.get("inferred_framework") or "unknown"),
+            framework=inferred_fw,
             domain=req.domain,
             artifact_format=req.artifact_format
             or str(inspected.get("detected_format") or "unknown"),
@@ -324,7 +384,7 @@ class WebPlatformService:
             requires_trust_opt_in=bool(inspected.get("requires_trust_opt_in", False)),
             trust_approved=req.trust_model,
             inspection_status="inspected" if inspected.get("exists", True) else "missing",
-            metadata=req.metadata,
+            metadata=merged_meta,
         )
         return self.repo.save_model(record)
 
@@ -433,7 +493,7 @@ class WebPlatformService:
         self, scoped: Path, req: CreateDatasetRequest
     ) -> dict[str, Any]:
         size_bytes = scoped.stat().st_size if scoped.is_file() else 0
-        if req.domain == "tabular":
+        if req.domain == "tabular" and scoped.suffix.lower() not in {".npz", ".npy"}:
             loaded = load_tabular_dataset(
                 scoped, target_column=req.target_column, allow_empty=True
             )

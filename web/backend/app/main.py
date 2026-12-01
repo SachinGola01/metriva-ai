@@ -314,6 +314,12 @@ def create_backend_app(
     def get_agent_status() -> Any:
         return svc.agent_status().model_dump(mode="json")
 
+    def get_agent_session() -> Any:
+        return JSONResponse(
+            content=svc.get_agent_upload_session().model_dump(mode="json"),
+            headers={"Cache-Control": "no-store", "Pragma": "no-cache"},
+        )
+
     def post_agent_register(body: RegisterAgentRequest) -> Any:
         rec = svc.register_agent(body)
         return {
@@ -367,6 +373,7 @@ def create_backend_app(
     router.add_api_route("/comparisons/{comparison_id}", get_comparison, methods=["GET"])
 
     router.add_api_route("/agent/status", get_agent_status, methods=["GET"])
+    router.add_api_route("/agent/session", get_agent_session, methods=["GET"])
     router.add_api_route(
         "/agent/register", post_agent_register, methods=["POST"], status_code=201
     )

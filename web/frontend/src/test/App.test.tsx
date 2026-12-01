@@ -51,6 +51,17 @@ function mockApiResponses(overrides: Record<string, unknown> = {}) {
     if (url.endsWith("/api/v1/audits/demo-audit-001/cancel")) {
       return jsonResp({ audit_id: "demo-audit-001", status: "cancelled" });
     }
+    if (url.endsWith("/api/v1/agent/session")) {
+      return jsonResp({
+        agent_id: "agent-demo",
+        base_url: "http://127.0.0.1:8765",
+        access_token: "ephemeral-agent-token",
+        max_model_size_mb: 500,
+        max_dataset_size_mb: 100,
+        approved_roots: ["E:/MetrivaAi/metriva-ai"],
+        execution_mode: "local_first",
+      });
+    }
     return jsonResp({ detail: "Not found" }, 404);
   });
 }
@@ -58,6 +69,7 @@ function mockApiResponses(overrides: Record<string, unknown> = {}) {
 describe("MetrivaAI Web Frontend", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("renders dashboard metrics from API without fake data and navigates across tabs", async () => {
@@ -150,5 +162,136 @@ describe("MetrivaAI Web Frontend", () => {
     await waitFor(() => {
       expect(screen.getByText(/Export error: Not found/i)).toBeInTheDocument();
     });
+  });
+
+  it("uploads a valid model directly to Local Agent without calling server fallback", async () => {
+    const fetchSpy = mockApiResponses();
+    const xhrCalls: Array<{ method: string; url: string; auth: string | null }> = [];
+
+    class MockXHR {
+      upload = { onprogress: null as ((evt: ProgressEvent) => void) | null };
+      onload: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      onabort: (() => void) | null = null;
+      status = 200;
+      responseText = JSON.stringify({
+        resolved_path: "E:/MetrivaAi/metriva-ai/.metriva_uploads/models/abc12345_classifier.joblib",
+        filename: "classifier.joblib",
+        sanitized_filename: "classifier.joblib",
+        size_bytes: 128,
+        detected_format: "joblib",
+        inferred_framework: "scikit_learn",
+        candidate_frameworks: ["scikit_learn"],
+        missing_dependencies: [],
+        requires_trust_opt_in: true,
+        sha256_prefix: "deadbeef12345678",
+        warnings: [],
+        overwritten: false,
+      });
+      private _method = "";
+      private _url = "";
+      private _auth: string | null = null;
+
+      open(method: string, url: string) {
+        this._method = method;
+        this._url = url;
+      }
+
+      setRequestHeader(key: string, value: string) {
+        if (key.toLowerCase() === "authorization") {
+          this._auth = value;
+        }
+      }
+
+      send(_body: Document | XMLHttpRequestBodyInit | null) {
+        xhrCalls.push({ method: this._method, url: this._url, auth: this._auth });
+        if (this.upload.onprogress) {
+          this.upload.onprogress({
+            lengthComputable: true,
+            loaded: 128,
+            total: 128,
+          } as ProgressEvent);
+        }
+        this.onload?.();
+      }
+    }
+
+    vi.stubGlobal("XMLHttpRequest", MockXHR);
+
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Total Audits")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Models$/i }));
+    const fileInput = screen.getByLabelText("Select Trained Model File") as HTMLInputElement;
+
+    // Rejects unsupported extension client-side
+    const badFile = new File([new Uint8Array([1, 2])], "bad.exe", { type: "application/octet-stream" });
+    fireEvent.change(fileInput, { target: { files: [badFile] } });
+    expect(screen.getByText(/Unsupported file extension '\.exe'/i)).toBeInTheDocument();
+
+    // Rejects empty 0-byte file client-side
+    const emptyFile = new File([], "empty.joblib", { type: "application/octet-stream" });
+    fireEvent.change(fileInput, { target: { files: [emptyFile] } });
+    expect(screen.getByText(/Selected file is empty \(0 bytes\)/i)).toBeInTheDocument();
+
+    // Selects valid model file
+    const validFile = new File([new Uint8Array([1, 2, 3, 4])], "classifier.joblib", {
+      type: "application/octet-stream",
+    });
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+    expect(screen.getByText("classifier.joblib")).toBeInTheDocument();
+    expect(screen.getByText(/Detected Format: joblib/i)).toBeInTheDocument();
+
+    // Confirm trust and submit registration
+    const trustBox = screen.getByLabelText(/Explicitly trust executable/i);
+    fireEvent.click(trustBox);
+    fireEvent.click(screen.getByRole("button", { name: /^Register Model$/i }));
+
+    await waitFor(() => {
+      expect(xhrCalls).toHaveLength(1);
+    });
+    expect(xhrCalls[0].url).toBe("http://127.0.0.1:8765/upload/model");
+    expect(xhrCalls[0].auth).toBe("Bearer ephemeral-agent-token");
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes("/api/v1/models/upload"))).toBe(false);
+    await waitFor(() => {
+      expect(screen.getByText(/Registered 'churn_rf_classifier'/i)).toBeInTheDocument();
+    });
+  });
+
+  it("blocks local-first upload without server fallback when Local Agent is disconnected and renders New Audit guidance", async () => {
+    const fetchSpy = mockApiResponses({
+      dashboard: {
+        ...DEMO_DASHBOARD,
+        agent_status: { ...DEMO_DASHBOARD.agent_status, connected: false, status: "disconnected" },
+      },
+    });
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Total Audits")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Models$/i }));
+    expect(screen.getByText("Local Agent Disconnected")).toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText("Select Trained Model File") as HTMLInputElement;
+    const validFile = new File([new Uint8Array([1, 2, 3])], "local_model.onnx", {
+      type: "application/octet-stream",
+    });
+    fireEvent.change(fileInput, { target: { files: [validFile] } });
+    fireEvent.click(screen.getByRole("button", { name: /^Register Model$/i }));
+
+    expect(screen.getByText(/Local Agent is disconnected/i)).toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([u]) => String(u).includes("/api/v1/models/upload"))).toBe(false);
+
+    // Clear selected file works
+    fireEvent.click(screen.getByRole("button", { name: /Clear selected file/i }));
+    expect(screen.queryByText("local_model.onnx")).not.toBeInTheDocument();
+
+    // Datasets Browse / Drag & Drop renders
+    fireEvent.click(screen.getByRole("button", { name: /^Datasets$/i }));
+    expect(screen.getByText("Select Dataset File")).toBeInTheDocument();
+
+    // New Audit displays beginner module guidance
+    fireEvent.click(screen.getByRole("button", { name: /^New Audit$/i }));
+    expect(screen.getByText(/5\. Choose Audit Modules/i)).toBeInTheDocument();
+    expect(screen.getByText(/Data Quality/i)).toBeInTheDocument();
   });
 });

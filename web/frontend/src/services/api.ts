@@ -1,5 +1,8 @@
 import type {
   AgentStatus,
+  AgentUploadDatasetResponse,
+  AgentUploadModelResponse,
+  AgentUploadSession,
   ComparisonRecord,
   DashboardOverview,
   ExecutionMode,
@@ -10,6 +13,38 @@ import type {
 } from "../types/api";
 
 const API_BASE = "/api/v1";
+
+export const MODEL_EXTENSIONS = [
+  ".joblib",
+  ".pkl",
+  ".pickle",
+  ".h5",
+  ".keras",
+  ".onnx",
+  ".pt",
+  ".pth",
+  ".json",
+  ".ubj",
+  ".txt",
+] as const;
+
+export const EXECUTABLE_MODEL_EXTENSIONS = new Set([
+  ".joblib",
+  ".pkl",
+  ".pickle",
+  ".pt",
+  ".pth",
+  ".h5",
+  ".keras",
+]);
+
+export const DATASET_EXTENSIONS = [".csv", ".json", ".parquet", ".npz", ".npy"] as const;
+
+export function isExecutableModelExtension(filename: string): boolean {
+  const lower = filename.toLowerCase();
+  const idx = lower.lastIndexOf(".");
+  return idx >= 0 && EXECUTABLE_MODEL_EXTENSIONS.has(lower.slice(idx));
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const resp = await fetch(`${API_BASE}${url}`, {
@@ -32,11 +67,56 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return (await resp.json()) as T;
 }
 
+function uploadDirectToAgent<T>(
+  url: string,
+  token: string,
+  form: FormData,
+  onProgress?: (pct: number) => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", url, true);
+    xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    xhr.upload.onprogress = (ev) => {
+      if (onProgress && ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.round((ev.loaded / ev.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as T);
+        } catch {
+          reject(new Error("Invalid JSON response from Local Agent."));
+        }
+        return;
+      }
+      let message = `Local Agent upload failed (${xhr.status})`;
+      try {
+        const parsed = JSON.parse(xhr.responseText);
+        message = parsed.message || parsed.detail || message;
+      } catch {
+        // ignore non-json error body
+      }
+      reject(new Error(message));
+    };
+    xhr.onerror = () => {
+      reject(
+        new Error(
+          "Could not reach Local Agent on localhost. Make sure `metriva agent start` is running and paired in Settings.",
+        ),
+      );
+    };
+    xhr.send(form);
+  });
+}
+
 export const api = {
   getDashboard: () => requestJson<DashboardOverview>("/dashboard"),
   getSettings: () => requestJson<SettingsPayload>("/settings"),
   cleanupStorage: () => requestJson<{ removed_audits: number }>("/storage/cleanup", { method: "POST" }),
   getAgentStatus: () => requestJson<AgentStatus>("/agent/status"),
+  getAgentSession: () => requestJson<AgentUploadSession>("/agent/session"),
   pairAgent: (payload: {
     name?: string;
     host?: string;
@@ -52,14 +132,32 @@ export const api = {
   registerModel: (payload: {
     name?: string;
     domain: string;
+    framework?: string;
+    artifact_format?: string;
     local_path: string;
     execution_mode: ExecutionMode;
     trust_model: boolean;
+    metadata?: Record<string, unknown>;
   }) =>
     requestJson<RegisteredModel>("/models", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  uploadModelToAgent: async (
+    file: File,
+    options: { overwrite?: boolean; onProgress?: (pct: number) => void } = {},
+  ): Promise<AgentUploadModelResponse> => {
+    const session = await api.getAgentSession();
+    const form = new FormData();
+    form.append("file", file);
+    form.append("overwrite", String(Boolean(options.overwrite)));
+    return uploadDirectToAgent<AgentUploadModelResponse>(
+      `${session.base_url.replace(/\/+$/, "")}/upload/model`,
+      session.access_token,
+      form,
+      options.onProgress,
+    );
+  },
   uploadModel: async (file: File, domain: string, trustModel: boolean): Promise<RegisteredModel> => {
     const form = new FormData();
     form.append("file", file);
@@ -89,6 +187,32 @@ export const api = {
       method: "POST",
       body: JSON.stringify(payload),
     }),
+  uploadDatasetToAgent: async (
+    file: File,
+    options: {
+      domain: string;
+      targetColumn?: string;
+      timestampColumn?: string;
+      textColumn?: string;
+      overwrite?: boolean;
+      onProgress?: (pct: number) => void;
+    },
+  ): Promise<AgentUploadDatasetResponse> => {
+    const session = await api.getAgentSession();
+    const form = new FormData();
+    form.append("file", file);
+    form.append("domain", options.domain);
+    if (options.targetColumn) form.append("target_column", options.targetColumn);
+    if (options.timestampColumn) form.append("timestamp_column", options.timestampColumn);
+    if (options.textColumn) form.append("text_column", options.textColumn);
+    form.append("overwrite", String(Boolean(options.overwrite)));
+    return uploadDirectToAgent<AgentUploadDatasetResponse>(
+      `${session.base_url.replace(/\/+$/, "")}/upload/dataset`,
+      session.access_token,
+      form,
+      options.onProgress,
+    );
+  },
   uploadDataset: async (
     file: File,
     domain: string,

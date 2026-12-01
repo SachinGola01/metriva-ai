@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import hmac
+import importlib
+import importlib.util
+import math
 import platform
 import sys
 import threading
@@ -14,8 +18,15 @@ from typing import Any
 from uuid import uuid4
 
 from metriva._version import __version__
+from metriva.adapters import ArtifactFormat, MissingDependencyError
 from metriva.core.enums import ModelDomain
-from metriva.core.exceptions import MetrivaError, SecurityError
+from metriva.core.exceptions import (
+    MetrivaError,
+    ModelLoadError,
+    SecurityError,
+    UnsupportedModelError,
+    ValidationError,
+)
 from metriva.core.logging import get_logger, redact_sensitive_data, redact_sensitive_text
 from metriva.deployment import DeploymentConfig
 from metriva.local_agent.config import LocalAgentConfig
@@ -28,18 +39,24 @@ from metriva.local_agent.contracts import (
     AgentJobStatusResponse,
     AgentPairRequest,
     AgentPairResponse,
+    AgentUploadDatasetResponse,
+    AgentUploadModelResponse,
     AgentVersionResponse,
 )
 from metriva.reporting import ReportBuilder, export_report
 from metriva.reporting.serializers import payload_to_dict
 from metriva.sdk import AdversarialTestConfig, MetrivaClient, TestRegime, UniversalAuditConfig
 from metriva.security import (
+    ALLOWED_DATASET_EXTENSIONS,
+    ALLOWED_MODEL_EXTENSIONS,
     EphemeralTokenManager,
     TokenRecord,
     generate_session_token,
     inspect_and_authorize_artifact,
     is_loopback_host,
     validate_scoped_path,
+    validate_upload_filename,
+    validate_upload_size,
 )
 from metriva.storage import (
     JobLifecycleStatus,
@@ -194,8 +211,318 @@ class LocalAgentExecutor:
             max_size_bytes=max_bytes,
         )
         data: dict[str, Any] = dict(payload_to_dict(inspection))
+        cands = [str(fw) for fw in data.get("candidate_frameworks") or []]
+        if cands and not data.get("inferred_framework"):
+            data["inferred_framework"] = cands[0]
         data["resolved_path"] = str(scoped)
         return data
+
+    def _resolve_upload_dir(self, kind: str) -> Path:
+        root_dir = self.config.approved_directories[0]
+        scoped = validate_scoped_path(
+            root_dir / self.config.upload_subdir / kind,
+            approved_roots=self.config.approved_directories,
+            must_exist=False,
+            field_name=f"upload_{kind}_dir",
+        )
+        scoped.mkdir(parents=True, exist_ok=True)
+        return scoped
+
+    def save_uploaded_model(
+        self,
+        *,
+        filename: str,
+        content: bytes,
+        overwrite: bool = False,
+    ) -> AgentUploadModelResponse:
+        """Validate and store a browser-selected model strictly inside approved workspace."""
+        if len(content) == 0:
+            raise ValidationError("Uploaded model file is empty (0 bytes).")
+        max_bytes = self.config.max_model_size_mb * 1024 * 1024
+        validate_upload_size(len(content), max_bytes=max_bytes)
+        safe_name = validate_upload_filename(
+            filename, allowed_extensions=ALLOWED_MODEL_EXTENSIONS
+        )
+        dest_dir = self._resolve_upload_dir("models")
+        existing_matches = [
+            p
+            for p in dest_dir.iterdir()
+            if p.is_file() and (p.name == safe_name or p.name.endswith(f"_{safe_name}"))
+        ]
+        if existing_matches and not overwrite:
+            raise ValidationError(
+                f"A local model file named '{safe_name}' already exists in the approved "
+                "workspace. Rename the file or confirm replacement explicitly.",
+                context={"duplicate_filename": safe_name, "code": "duplicate_filename"},
+            )
+
+        dest_path = dest_dir / f"{uuid4().hex[:8]}_{safe_name}"
+        dest_path.write_bytes(content)
+        try:
+            insp = self.inspect_local_model(str(dest_path))
+        except Exception:
+            dest_path.unlink(missing_ok=True)
+            raise
+
+        if overwrite:
+            for old_path in existing_matches:
+                if old_path != dest_path:
+                    old_path.unlink(missing_ok=True)
+
+        sha_prefix = hashlib.sha256(content).hexdigest()[:16]
+        cands = [str(fw) for fw in insp.get("candidate_frameworks") or []]
+        missing = [str(m) for m in insp.get("missing_dependencies") or []]
+        inferred_fw = str(insp.get("inferred_framework") or (cands[0] if cands else "unknown"))
+        self._record_log(
+            "info",
+            "Saved local uploaded model inside approved workspace",
+            {"filename": safe_name, "size_bytes": len(content), "sha256_prefix": sha_prefix},
+        )
+        return AgentUploadModelResponse(
+            resolved_path=str(dest_path),
+            filename=filename,
+            sanitized_filename=safe_name,
+            size_bytes=len(content),
+            detected_format=str(insp.get("detected_format") or "unknown"),
+            inferred_framework=inferred_fw,
+            candidate_frameworks=cands,
+            missing_dependencies=missing,
+            requires_trust_opt_in=bool(insp.get("requires_trust_opt_in", True)),
+            sha256_prefix=sha_prefix,
+            warnings=[str(w) for w in insp.get("warnings") or []],
+            overwritten=bool(existing_matches and overwrite),
+        )
+
+    def _extract_dataset_preview(
+        self,
+        dataset_path: Path,
+        *,
+        domain: str,
+        target_column: str | None,
+        text_column: str | None,
+        timestamp_column: str | None,
+    ) -> list[dict[str, Any]]:
+        """Extract at most 5 JSON-finite preview rows without storing raw rows in DB."""
+        from metriva.cli.loaders import load_domain_dataset, load_tabular_dataset
+
+        preview: list[dict[str, Any]] = []
+        try:
+            if domain == "tabular" and dataset_path.suffix.lower() not in {".npz", ".npy"}:
+                loaded = load_tabular_dataset(
+                    dataset_path, target_column=target_column, sample_size=5, allow_empty=True
+                )
+                X_val = loaded.X
+                y_val = loaded.y
+                cols = list(loaded.feature_names)[:8]
+                if hasattr(X_val, "iloc"):
+                    for i in range(min(5, len(X_val))):
+                        row_dict: dict[str, Any] = {
+                            c: self._json_safe_cell(X_val.iloc[i][c]) for c in cols
+                        }
+                        if y_val is not None and target_column:
+                            row_dict[target_column] = self._json_safe_cell(y_val.iloc[i])
+                        preview.append(row_dict)
+                else:
+                    arr = X_val
+                    for i in range(min(5, len(arr))):
+                        row_dict = {
+                            cols[j] if j < len(cols) else f"f{j}": self._json_safe_cell(arr[i][j])
+                            for j in range(min(len(arr[i]), len(cols) or len(arr[i])))
+                        }
+                        if y_val is not None and target_column and i < len(y_val):
+                            row_dict[target_column] = self._json_safe_cell(y_val[i])
+                        preview.append(row_dict)
+            else:
+                dom = load_domain_dataset(
+                    dataset_path,
+                    domain=domain,
+                    target_column=target_column,
+                    text_column=text_column,
+                    timestamp_column=timestamp_column,
+                    sample_size=5,
+                    allow_empty=True,
+                )
+                if isinstance(dom.X, list):
+                    for i, item in enumerate(dom.X[:5]):
+                        row_d: dict[str, Any] = {
+                            "sample": self._json_safe_cell(
+                                item if not isinstance(item, (list, dict)) else str(item)[:120]
+                            )
+                        }
+                        if dom.y is not None and i < len(dom.y):
+                            row_d["target"] = self._json_safe_cell(dom.y[i])
+                        preview.append(row_d)
+        except Exception:
+            return []
+        return preview
+
+    @staticmethod
+    def _json_safe_cell(val: Any) -> Any:
+        if val is None or isinstance(val, (bool, str, int)):
+            return val
+        if isinstance(val, float):
+            return val if math.isfinite(val) else None
+        item_fn = getattr(val, "item", None)
+        if callable(item_fn):
+            return LocalAgentExecutor._json_safe_cell(item_fn())
+        return str(val)[:120]
+
+    def save_uploaded_dataset(
+        self,
+        *,
+        filename: str,
+        content: bytes,
+        domain: str = "tabular",
+        target_column: str | None = None,
+        text_column: str | None = None,
+        timestamp_column: str | None = None,
+        overwrite: bool = False,
+    ) -> AgentUploadDatasetResponse:
+        """Validate and store a browser-selected dataset strictly inside approved workspace."""
+        if len(content) == 0:
+            raise ValidationError("Uploaded dataset file is empty (0 bytes).")
+        max_bytes = self.config.max_dataset_size_mb * 1024 * 1024
+        validate_upload_size(len(content), max_bytes=max_bytes)
+        safe_name = validate_upload_filename(
+            filename, allowed_extensions=ALLOWED_DATASET_EXTENSIONS
+        )
+        dest_dir = self._resolve_upload_dir("datasets")
+        existing_matches = [
+            p
+            for p in dest_dir.iterdir()
+            if p.is_file() and (p.name == safe_name or p.name.endswith(f"_{safe_name}"))
+        ]
+        if existing_matches and not overwrite:
+            raise ValidationError(
+                f"A local dataset file named '{safe_name}' already exists in the approved "
+                "workspace. Rename the file or confirm replacement explicitly.",
+                context={"duplicate_filename": safe_name, "code": "duplicate_filename"},
+            )
+
+        dest_path = dest_dir / f"{uuid4().hex[:8]}_{safe_name}"
+        dest_path.write_bytes(content)
+        try:
+            profile = self.inspect_local_dataset(
+                dataset_path=str(dest_path),
+                domain=domain,
+                target_column=target_column,
+                text_column=text_column,
+                timestamp_column=timestamp_column,
+            )
+        except Exception:
+            dest_path.unlink(missing_ok=True)
+            raise
+
+        if overwrite:
+            for old_path in existing_matches:
+                if old_path != dest_path:
+                    old_path.unlink(missing_ok=True)
+
+        preview_rows = self._extract_dataset_preview(
+            dest_path,
+            domain=domain,
+            target_column=target_column,
+            text_column=text_column,
+            timestamp_column=timestamp_column,
+        )
+        self._record_log(
+            "info",
+            "Saved local uploaded dataset inside approved workspace",
+            {"filename": safe_name, "domain": domain, "size_bytes": len(content)},
+        )
+        return AgentUploadDatasetResponse(
+            resolved_path=str(dest_path),
+            filename=filename,
+            sanitized_filename=safe_name,
+            domain=str(profile.get("domain") or domain),
+            dataset_format=str(profile.get("dataset_format") or dest_path.suffix.lstrip(".")),
+            size_bytes=len(content),
+            row_count=profile.get("row_count"),
+            feature_count=profile.get("feature_count"),
+            feature_names=[str(f) for f in profile.get("feature_names") or []],
+            timestamp_column=profile.get("timestamp_column"),
+            preview_rows=preview_rows,
+            warnings=[str(w) for w in profile.get("warnings") or []],
+            overwritten=bool(existing_matches and overwrite),
+        )
+
+    def _load_agent_model_artifact(self, model_path: Path, *, trust_model: bool) -> Any:
+        """Load any supported artifact format cleanly via adapters with trust & extra checks."""
+        from metriva.cli.loaders import load_model_for_cli
+        from metriva.sdk import inspect_model_artifact, load_model
+
+        inspection = inspect_model_artifact(model_path)
+        fmt = inspection.detected_format
+        if fmt in {ArtifactFormat.ONNX, ArtifactFormat.JOBLIB, ArtifactFormat.PICKLE}:
+            return load_model_for_cli(model_path, trust_model=trust_model)
+
+        if inspection.requires_trust_opt_in and not trust_model:
+            raise SecurityError(
+                f"Refusing automatic deserialization of '{model_path.name}' "
+                f"(format={fmt.value}). Explicit `trust_model=True` confirmation is required.",
+                context={"format": fmt.value, "requires_trust_opt_in": True},
+            )
+
+        try:
+            if fmt == ArtifactFormat.TORCH_CHECKPOINT:
+                if importlib.util.find_spec("torch") is None:
+                    raise MissingDependencyError("pytorch", ["torch"], install_extra="pytorch")
+                torch = importlib.import_module("torch")
+                try:
+                    loaded_obj = torch.jit.load(str(model_path), map_location="cpu")
+                except Exception:
+                    loaded_obj = torch.load(
+                        str(model_path), map_location="cpu", weights_only=False
+                    )
+                if not isinstance(loaded_obj, torch.nn.Module):
+                    raise ModelLoadError(
+                        f"PyTorch file '{model_path.name}' is not a full torch.nn.Module or "
+                        "TorchScript module (raw state_dict dictionaries require model code).",
+                        context={"format": fmt.value},
+                    )
+                return load_model(loaded_obj, model_ref=model_path)
+
+            if fmt in {ArtifactFormat.HDF5, ArtifactFormat.KERAS}:
+                has_tf = importlib.util.find_spec("tensorflow") is not None
+                has_keras = importlib.util.find_spec("keras") is not None
+                if not has_tf and not has_keras:
+                    raise MissingDependencyError(
+                        "tensorflow", ["tensorflow"], install_extra="tensorflow"
+                    )
+                keras_mod = (
+                    importlib.import_module("tensorflow.keras.models")
+                    if has_tf
+                    else importlib.import_module("keras.models")
+                )
+                loaded_obj = keras_mod.load_model(str(model_path))
+                return load_model(loaded_obj, model_ref=model_path)
+
+            if fmt in {ArtifactFormat.XGBOOST_JSON, ArtifactFormat.XGBOOST_UBJ}:
+                if importlib.util.find_spec("xgboost") is None:
+                    raise MissingDependencyError("xgboost", ["xgboost"], install_extra="xgboost")
+                xgb = importlib.import_module("xgboost")
+                booster = xgb.Booster()
+                booster.load_model(str(model_path))
+                return load_model(booster, model_ref=model_path)
+
+            if fmt == ArtifactFormat.LIGHTGBM_TEXT:
+                if importlib.util.find_spec("lightgbm") is None:
+                    raise MissingDependencyError(
+                        "lightgbm", ["lightgbm"], install_extra="lightgbm"
+                    )
+                lgb = importlib.import_module("lightgbm")
+                booster = lgb.Booster(model_file=str(model_path))
+                return load_model(booster, model_ref=model_path)
+        except (SecurityError, MissingDependencyError, ModelLoadError, UnsupportedModelError):
+            raise
+        except Exception as exc:
+            raise ModelLoadError(
+                f"Failed to load '{model_path.name}' ({fmt.value}): {exc}",
+                context={"format": fmt.value, "path": str(model_path)},
+                cause=exc,
+            ) from exc
+
+        return load_model_for_cli(model_path, trust_model=trust_model)
 
     def inspect_local_dataset(
         self,
@@ -217,7 +544,7 @@ class LocalAgentExecutor:
             field_name="dataset_path",
         )
         size_bytes = scoped.stat().st_size if scoped.is_file() else 0
-        if domain == "tabular":
+        if domain == "tabular" and scoped.suffix.lower() not in {".npz", ".npy"}:
             loaded = load_tabular_dataset(scoped, target_column=target_column, allow_empty=True)
             return {
                 "resolved_path": str(scoped),
@@ -357,7 +684,6 @@ class LocalAgentExecutor:
         try:
             from metriva.cli.loaders import (
                 load_domain_dataset,
-                load_model_for_cli,
                 load_tabular_dataset,
             )
 
@@ -372,9 +698,12 @@ class LocalAgentExecutor:
                 started_at=started_at,
             )
             trust = req.trust_model or self.config.trust_pickle_default
-            adapter = load_model_for_cli(model_path, trust_model=trust)
+            adapter = self._load_agent_model_artifact(model_path, trust_model=trust)
 
-            if req.domain == ModelDomain.TABULAR.value:
+            if (
+                req.domain == ModelDomain.TABULAR.value
+                and dataset_path.suffix.lower() not in {".npz", ".npy"}
+            ):
                 loaded = load_tabular_dataset(
                     dataset_path, target_column=req.target_column, seed=req.seed
                 )
@@ -696,7 +1025,7 @@ class LocalAgentExecutor:
             )
             resolved_models.append((label, mp))
 
-        from metriva.cli.loaders import load_model_for_cli, load_tabular_dataset
+        from metriva.cli.loaders import load_tabular_dataset
 
         ds_path = validate_scoped_path(
             req.dataset_path,
@@ -708,7 +1037,8 @@ class LocalAgentExecutor:
         loaded = load_tabular_dataset(ds_path, target_column=req.target_column, seed=req.seed)
         trust = req.trust_model or self.config.trust_pickle_default
         models_dict = {
-            name: load_model_for_cli(path, trust_model=trust) for name, path in resolved_models
+            name: self._load_agent_model_artifact(path, trust_model=trust)
+            for name, path in resolved_models
         }
         with MetrivaClient(overrides={"evaluation": {"random_seed": req.seed}}) as client:
             comp_res = client.compare_models(

@@ -10,6 +10,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
 import { api } from "../services/api";
 import type { ChartSpec, WebAuditRecord } from "../types/api";
@@ -146,8 +147,11 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
       {report && ex && (
         <>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs text-slate-500">Model Health Score</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center text-xs text-slate-500">
+                <span>Model Health Score</span>
+                <InfoTooltip text="Weighted 0–100 summary score computed strictly from dimensions with real audit evidence." />
+              </div>
               <div className="mt-1 text-3xl font-semibold text-sky-600 dark:text-sky-400">
                 {ex.overall_health_score !== null
                   ? `${ex.overall_health_score.toFixed(1)}/100`
@@ -158,14 +162,14 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
                 {ex.total_dimension_count} dims)
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="text-xs text-slate-500">Domain / Task</div>
               <div className="mt-1 text-base font-semibold">
                 {ex.domain ?? audit.domain} / {ex.task_type}
               </div>
               <div className="mt-1 text-xs text-slate-500">Framework: {ex.framework}</div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="text-xs text-slate-500">Findings (Critical / Total)</div>
               <div className="mt-1 text-2xl font-semibold">
                 {ex.critical_findings_count} / {ex.total_findings_count}
@@ -174,15 +178,21 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
                 Recommendations: {ex.recommendation_count}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900">
-              <div className="text-xs text-slate-500">Deployment Readiness</div>
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex items-center text-xs text-slate-500">
+                <span>Deployment Readiness</span>
+                <InfoTooltip text="Go/No-Go assessment combining accuracy, robustness, latency, and operational risks." />
+              </div>
               <div className="mt-1 text-sm font-semibold">{ex.deployment_readiness}</div>
               <p className="mt-1 text-xs text-slate-500">{ex.plain_language_summary}</p>
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-            <h3 className="mb-3 text-base font-semibold">6-Dimension Health Breakdown</h3>
+          <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="mb-3 flex items-center gap-1">
+              <h3 className="text-base font-semibold">6-Dimension Health Breakdown</h3>
+              <InfoTooltip text="Shows each individual audit pillar. Unavailable dimensions are never replaced with synthetic scores." />
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {Object.entries(report.health.dimensions ?? {}).map(([dim, info]) => (
                 <div
@@ -332,38 +342,66 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
           </div>
 
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="font-semibold">Data Quality</div>
               <div className="mt-1 text-slate-600 dark:text-slate-300">
                 {report.data_quality.available
-                  ? `Score: ${report.data_quality.overall_score ?? "N/A"} | Leakage findings: ${
+                  ? `Score: ${
+                      typeof report.data_quality.overall_score === "number"
+                        ? report.data_quality.overall_score.toFixed(1)
+                        : "N/A"
+                    } | Leakage findings: ${
                       report.data_quality.leakage_findings?.length ?? 0
                     }`
                   : report.data_quality.reason ?? "Unavailable"}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="font-semibold">Generalization</div>
               <div className="mt-1 text-slate-600 dark:text-slate-300">
                 {report.generalization.available
-                  ? `Diagnosis: ${report.generalization.diagnosis} (gap=${report.generalization.generalization_gap})`
+                  ? `Diagnosis: ${report.generalization.diagnosis} (gap=${
+                      typeof report.generalization.generalization_gap === "number"
+                        ? report.generalization.generalization_gap.toFixed(4)
+                        : String(report.generalization.generalization_gap ?? "N/A")
+                    })`
                   : report.generalization.reason ?? "Unavailable (requires train/test split)"}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="font-semibold">Robustness &amp; Drift</div>
               <div className="mt-1 text-slate-600 dark:text-slate-300">
-                Robustness: {report.robustness.available ? `${report.robustness.overall_score}/100` : "Unavailable"} | Drift:{" "}
-                {report.drift.available
-                  ? `${report.drift.drifted_feature_count}/${report.drift.tested_feature_count} drifted`
-                  : "No split"}
+                {(() => {
+                  const robustnessScore =
+                    report.robustness.overall_score ??
+                    (report.robustness as { score?: { overall_score?: number | null } }).score
+                      ?.overall_score ??
+                    report.health?.dimensions?.robustness?.score ??
+                    null;
+                  const robustnessText =
+                    report.robustness.available && typeof robustnessScore === "number"
+                      ? `${robustnessScore.toFixed(1)}/100`
+                      : report.robustness.available
+                        ? "Evaluated"
+                        : "Unavailable";
+                  const driftText = report.drift.available
+                    ? `${report.drift.drifted_feature_count ?? 0}/${
+                        report.drift.tested_feature_count ?? 0
+                      } drifted`
+                    : "No split";
+                  return `Robustness: ${robustnessText} | Drift: ${driftText}`;
+                })()}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm dark:border-slate-800 dark:bg-slate-900">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 text-sm shadow-sm dark:border-slate-800 dark:bg-slate-900">
               <div className="font-semibold">Deployment Readiness</div>
               <div className="mt-1 text-slate-600 dark:text-slate-300">
                 {report.deployment.available
-                  ? `${report.deployment.readiness_status} | P95=${report.deployment.p95_latency_ms}ms`
+                  ? `${report.deployment.readiness_status} | P95=${
+                      typeof report.deployment.p95_latency_ms === "number"
+                        ? report.deployment.p95_latency_ms.toFixed(2)
+                        : String(report.deployment.p95_latency_ms ?? "N/A")
+                    }ms`
                   : report.deployment.reason ?? "Not evaluated"}
               </div>
             </div>
