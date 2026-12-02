@@ -441,3 +441,174 @@ def test_local_first_session_upload_registration_and_zero_server_fallback(tmp_pa
     finally:
         backend_app.state.service.shutdown()
         agent_exec.shutdown()
+
+
+@pytest.mark.security
+@pytest.mark.web
+def test_browser_localhost_to_127_0_0_1_csrf_and_joblib_upload(tmp_path: Path) -> None:
+    """Reproduce exact Chrome preflight + Sec-Fetch-Site: cross-site upload to Local Agent."""
+    workspace = tmp_path / "browser_ws"
+    workspace.mkdir()
+    model, _ = _train_sample_lr(tmp_path)
+    model_buf = io.BytesIO()
+    joblib.dump(model, model_buf)
+    joblib_bytes = model_buf.getvalue()
+
+    cfg = LocalAgentConfig(
+        approved_directories=[workspace],
+        # Asymmetric single-entry config expands to include 127.0.0.1 automatically.
+        allowed_origins=["http://localhost:5173"],
+        storage_db_path=tmp_path / "browser_agent.db",
+        report_output_dir=tmp_path / "browser_reports",
+    )
+    assert "http://127.0.0.1:5173" in cfg.allowed_origins
+    executor = LocalAgentExecutor(config=cfg, pairing_secret="browser-pair-secret")
+    agent_app = create_local_agent_app(executor)
+
+    try:
+        with TestClient(agent_app) as client:
+            token = client.post(
+                "/pair",
+                json={"client_name": "chrome-ui", "pairing_secret": "browser-pair-secret"},
+            ).json()["access_token"]
+
+            # 1. Chrome CORS preflight OPTIONS from http://localhost:5173 -> 127.0.0.1:8765
+            preflight = client.options(
+                "/upload/model",
+                headers={
+                    "Host": "127.0.0.1:8765",
+                    "Origin": "http://localhost:5173",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": "authorization",
+                    "Sec-Fetch-Site": "cross-site",
+                },
+            )
+            assert preflight.status_code == 200
+            assert preflight.headers.get("access-control-allow-origin") == "http://localhost:5173"
+
+            # 2. Chrome POST .joblib from http://localhost:5173 -> 127.0.0.1:8765
+            #    (Chrome sends Sec-Fetch-Site: cross-site between localhost and 127.0.0.1)
+            browser_upload = client.post(
+                "/upload/model",
+                files={"file": ("browser_model.joblib", joblib_bytes, "application/octet-stream")},
+                data={"overwrite": "false"},
+                headers={
+                    "Host": "127.0.0.1:8765",
+                    "Origin": "http://localhost:5173",
+                    "Sec-Fetch-Site": "cross-site",
+                    "Authorization": f"Bearer {token}",
+                },
+            )
+            assert browser_upload.status_code == 201, browser_upload.text
+            assert (
+                browser_upload.headers.get("access-control-allow-origin")
+                == "http://localhost:5173"
+            )
+            up_body = browser_upload.json()
+            assert up_body["detected_format"] == ArtifactFormat.JOBLIB.value
+            assert Path(up_body["resolved_path"]).exists()
+
+            # 3. Symmetric direction: http://127.0.0.1:5173 -> localhost:8765 works consistently
+            sym_upload = client.post(
+                "/upload/model",
+                files={"file": ("sym_model.joblib", joblib_bytes, "application/octet-stream")},
+                data={"overwrite": "false"},
+                headers={
+                    "Host": "localhost:8765",
+                    "Origin": "http://127.0.0.1:5173",
+                    "Sec-Fetch-Site": "cross-site",
+                    "Authorization": f"Bearer {token}",
+                },
+            )
+            assert sym_upload.status_code == 201, sym_upload.text
+
+            # 4. Security invariants: block untrusted/missing Origin & evil Host
+            # 4a. Missing Origin + Sec-Fetch-Site: cross-site -> 403
+            assert (
+                client.post(
+                    "/upload/model",
+                    files={"file": ("x.joblib", joblib_bytes, "application/octet-stream")},
+                    headers={
+                        "Host": "127.0.0.1:8765",
+                        "Sec-Fetch-Site": "cross-site",
+                        "Authorization": f"Bearer {token}",
+                    },
+                ).status_code
+                == 403
+            )
+
+            # 4b. Origin: null + Sec-Fetch-Site: cross-site -> 403
+            assert (
+                client.post(
+                    "/upload/model",
+                    files={"file": ("x.joblib", joblib_bytes, "application/octet-stream")},
+                    headers={
+                        "Host": "127.0.0.1:8765",
+                        "Origin": "null",
+                        "Sec-Fetch-Site": "cross-site",
+                        "Authorization": f"Bearer {token}",
+                    },
+                ).status_code
+                == 403
+            )
+
+            # 4c. Untrusted external Origin -> 403
+            assert (
+                client.post(
+                    "/upload/model",
+                    files={"file": ("x.joblib", joblib_bytes, "application/octet-stream")},
+                    headers={
+                        "Host": "127.0.0.1:8765",
+                        "Origin": "https://evil.example.com",
+                        "Sec-Fetch-Site": "cross-site",
+                        "Authorization": f"Bearer {token}",
+                    },
+                ).status_code
+                == 403
+            )
+
+            # 4d. Unlisted local port Origin -> 403
+            assert (
+                client.post(
+                    "/upload/model",
+                    files={"file": ("x.joblib", joblib_bytes, "application/octet-stream")},
+                    headers={
+                        "Host": "127.0.0.1:8765",
+                        "Origin": "http://localhost:9999",
+                        "Sec-Fetch-Site": "cross-site",
+                        "Authorization": f"Bearer {token}",
+                    },
+                ).status_code
+                == 403
+            )
+
+            # 4e. DNS-rebinding Host header -> 403
+            assert (
+                client.post(
+                    "/upload/model",
+                    files={"file": ("x.joblib", joblib_bytes, "application/octet-stream")},
+                    headers={
+                        "Host": "evil.rebind.test:8765",
+                        "Origin": "http://localhost:5173",
+                        "Sec-Fetch-Site": "cross-site",
+                        "Authorization": f"Bearer {token}",
+                    },
+                ).status_code
+                == 403
+            )
+
+            # 4f. Missing Bearer auth still fails with 401
+            assert (
+                client.post(
+                    "/upload/model",
+                    files={"file": ("x.joblib", joblib_bytes, "application/octet-stream")},
+                    headers={
+                        "Host": "127.0.0.1:8765",
+                        "Origin": "http://localhost:5173",
+                        "Sec-Fetch-Site": "cross-site",
+                    },
+                ).status_code
+                == 401
+            )
+    finally:
+        executor.shutdown()

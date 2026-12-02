@@ -6,6 +6,7 @@ from metriva.security.artifacts import inspect_and_authorize_artifact
 from metriva.security.network import (
     DEFAULT_ALLOWED_ORIGINS,
     LOOPBACK_HOSTS,
+    expand_loopback_origins,
     is_loopback_host,
     validate_agent_bind_host,
     validate_host_header,
@@ -35,6 +36,7 @@ __all__ = [
     "LOOPBACK_HOSTS",
     "EphemeralTokenManager",
     "TokenRecord",
+    "expand_loopback_origins",
     "generate_session_token",
     "hash_token",
     "inspect_and_authorize_artifact",

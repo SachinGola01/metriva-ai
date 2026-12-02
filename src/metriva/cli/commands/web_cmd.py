@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.util
+import sys
 from pathlib import Path
 from typing import Annotated
 
@@ -49,6 +50,15 @@ def web_start(
             raise MetrivaError(
                 'Web Platform dependencies missing. Install with `pip install "metriva-ai[web]"`.'
             )
+        repo_root: Path | None = None
+        if importlib.util.find_spec("web") is None:
+            for candidate in (Path.cwd().resolve(), Path(__file__).resolve().parents[4]):
+                if (candidate / "web" / "backend" / "app" / "__init__.py").is_file():
+                    if str(candidate) not in sys.path:
+                        sys.path.insert(0, str(candidate))
+                    repo_root = candidate
+                    break
+
         backend_mod = importlib.import_module("web.backend.app")
         uvicorn = importlib.import_module("uvicorn")
 
@@ -58,8 +68,10 @@ def web_start(
             default_execution_mode=WebExecutionMode.LOCAL_FIRST,
             allow_server_execution=allow_server_execution,
         )
-        default_dist = Path("web/frontend/dist")
-        dist_dir = frontend_dist or (default_dist if default_dist.is_dir() else None)
+        cwd_dist = Path("web/frontend/dist")
+        pkg_dist = (repo_root / "web" / "frontend" / "dist") if repo_root else None
+        fallback_dist = pkg_dist if pkg_dist and pkg_dist.is_dir() else None
+        dist_dir = frontend_dist or (cwd_dist if cwd_dist.is_dir() else fallback_dist)
         asgi_app = backend_mod.create_backend_app(settings, frontend_dist_dir=dist_dir)
         typer.echo(
             f"Starting MetrivaAI Web Platform API on http://{host}:{port} "

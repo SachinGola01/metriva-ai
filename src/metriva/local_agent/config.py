@@ -10,6 +10,7 @@ from metriva.core.constants import DEFAULT_MAX_MODEL_SIZE_MB
 from metriva.core.models import MetrivaDomainModel
 from metriva.security import (
     DEFAULT_ALLOWED_ORIGINS,
+    expand_loopback_origins,
     normalize_approved_roots,
     validate_agent_bind_host,
 )
@@ -48,6 +49,9 @@ class LocalAgentConfig(MetrivaDomainModel):
         validate_agent_bind_host(self.host, allow_non_loopback=self.allow_non_loopback)
         normalized = normalize_approved_roots(self.approved_directories)
         object.__setattr__(self, "approved_directories", list(normalized))
+        object.__setattr__(
+            self, "allowed_origins", expand_loopback_origins(self.allowed_origins)
+        )
 
 
 __all__ = ["LocalAgentConfig"]

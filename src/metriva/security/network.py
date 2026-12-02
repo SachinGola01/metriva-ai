@@ -24,6 +24,45 @@ DEFAULT_ALLOWED_ORIGINS: tuple[str, ...] = (
 LOOPBACK_HOSTS: frozenset[str] = frozenset({"127.0.0.1", "localhost", "::1"})
 
 
+def _extract_host_without_port(host_header: str) -> str | None:
+    raw = host_header.strip().lower()
+    if not raw or any(ch.isspace() for ch in raw) or "@" in raw:
+        return None
+    if raw.startswith("["):
+        if "]" not in raw:
+            return None
+        return raw.split("]", 1)[0] + "]"
+    return raw.split(":", 1)[0]
+
+
+def expand_loopback_origins(allowed_origins: Sequence[str]) -> list[str]:
+    """Keep ``localhost`` and ``127.0.0.1`` origin entries symmetric per port."""
+    expanded: list[str] = []
+    seen: set[str] = set()
+
+    def _add(item: str) -> None:
+        norm = item.strip().rstrip("/").lower()
+        if norm and norm not in seen:
+            seen.add(norm)
+            expanded.append(norm)
+
+    for raw in allowed_origins:
+        norm = raw.strip().rstrip("/").lower()
+        if not norm:
+            continue
+        _add(norm)
+        try:
+            parsed = urlparse(norm)
+            port = parsed.port
+        except ValueError:
+            continue
+        if parsed.scheme in {"http", "https"} and parsed.hostname in {"localhost", "127.0.0.1"}:
+            port_suffix = f":{port}" if port is not None else ""
+            alt_host = "127.0.0.1" if parsed.hostname == "localhost" else "localhost"
+            _add(f"{parsed.scheme}://{alt_host}{port_suffix}")
+    return expanded
+
+
 def is_loopback_host(host: str) -> bool:
     """Return True if host refers strictly to local loopback."""
     cleaned = host.strip().lower().strip("[]")
@@ -69,14 +108,73 @@ def validate_host_header(
         )
 
 
-def validate_sec_fetch_site(sec_fetch_site: str | None, method: str) -> None:
-    """Block browser cross-site state-changing requests via Sec-Fetch-Site CSRF guard."""
+def _is_trusted_loopback_cross_origin(
+    *,
+    origin_header: str | None,
+    allowed_origins: Sequence[str] | None,
+    host_header: str | None,
+) -> bool:
+    """Return True only for explicitly allowlisted local loopback Origin -> Host transitions."""
+    if not origin_header or not allowed_origins:
+        return False
+    cleaned = origin_header.strip().rstrip("/").lower()
+    if not cleaned or cleaned == "null" or any(ch.isspace() for ch in cleaned):
+        return False
+    try:
+        parsed = urlparse(cleaned)
+        _ = parsed.port
+    except ValueError:
+        return False
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path not in {"", "/"}
+        or parsed.query
+        or parsed.fragment
+    ):
+        return False
+    origin_host = (parsed.hostname or "").lower()
+    if not is_loopback_host(origin_host):
+        return False
+    origin_norm = f"{parsed.scheme}://{parsed.netloc}"
+    allowed_norm = set(expand_loopback_origins(allowed_origins))
+    if origin_norm not in allowed_norm:
+        return False
+    if host_header is not None:
+        target_host = _extract_host_without_port(host_header)
+        if not target_host or not is_loopback_host(target_host):
+            return False
+    return True
+
+
+def validate_sec_fetch_site(
+    sec_fetch_site: str | None,
+    method: str,
+    *,
+    origin_header: str | None = None,
+    allowed_origins: Sequence[str] | None = None,
+    host_header: str | None = None,
+) -> None:
+    """Block browser cross-site state-changing requests via Sec-Fetch-Site CSRF guard.
+
+    Browsers treat ``localhost`` and ``127.0.0.1`` as separate sites and send
+    ``Sec-Fetch-Site: cross-site`` on direct Local Agent uploads from ``http://localhost``.
+    Only explicitly allowlisted loopback ``Origin`` -> loopback ``Host`` transitions may proceed.
+    """
     if not sec_fetch_site:
         return
     if (
         method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
         and sec_fetch_site.strip().lower() == "cross-site"
     ):
+        if _is_trusted_loopback_cross_origin(
+            origin_header=origin_header,
+            allowed_origins=allowed_origins,
+            host_header=host_header,
+        ):
+            return
         raise SecurityError(
             "Rejected cross-site mutation request (CSRF Sec-Fetch-Site guard).",
             context={"sec_fetch_site": sec_fetch_site, "method": method.upper()},
@@ -114,6 +212,7 @@ def validate_origin_header(
 __all__ = [
     "DEFAULT_ALLOWED_ORIGINS",
     "LOOPBACK_HOSTS",
+    "expand_loopback_origins",
     "is_loopback_host",
     "validate_agent_bind_host",
     "validate_host_header",
