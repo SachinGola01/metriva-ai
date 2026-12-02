@@ -457,6 +457,7 @@ class ImprovementAdvisorEngine:
         recs: list[AdvisorRecommendation] = []
         for idx, (rule_id, slot) in enumerate(grouped.items(), start=1):
             tmpl = slot["tmpl"]
+            assert tmpl is not None
             recs.append(
                 AdvisorRecommendation(
                     recommendation_id=f"REC_{idx:03d}_{rule_id}",
