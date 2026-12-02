@@ -1,0 +1,200 @@
+name: Package Release Validation
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    paths:
+      - "pyproject.toml"
+      - "README.md"
+      - "LICENSE"
+      - "CHANGELOG.md"
+      - "src/metriva/**"
+      - ".github/workflows/package-release-check.yml"
+  pull_request:
+    branches: ["main"]
+    paths:
+      - "pyproject.toml"
+      - "README.md"
+      - "LICENSE"
+      - "CHANGELOG.md"
+      - "src/metriva/**"
+      - ".github/workflows/package-release-check.yml"
+
+jobs:
+  build-and-twine-check:
+    name: Build & Twine Strict Check (Ubuntu / Python 3.13)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install isolated build and validation toolchain
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install "setuptools>=77.0.3,<86" "wheel>=0.45.0" "build>=1.2.2" "twine>=6.2.0" "pkginfo>=1.12.0" "packaging>=24.2"
+
+      - name: Build wheel and source distribution
+        run: python -m build
+
+      - name: Run authoritative Twine strict metadata check
+        run: python -m twine check --strict dist/*
+
+      - name: Verify package metadata and clean distribution contents
+        run: |
+          python - << 'EOF'
+          import pathlib, re, tarfile, tomllib, zipfile
+          from email.parser import Parser
+          import pkginfo
+
+          pyproj = tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
+          proj = pyproj["project"]
+          ver_ns = {}
+          exec(pathlib.Path("src/metriva/_version.py").read_text(encoding="utf-8"), ver_ns)
+          assert ver_ns["__version__"] == proj["version"]
+
+          whls = sorted(pathlib.Path("dist").glob("*.whl"))
+          sdists = sorted(pathlib.Path("dist").glob("*.tar.gz"))
+          assert len(whls) == 1 and len(sdists) == 1
+          whl, sdist = whls[0], sdists[0]
+
+          forbidden = (".env", ".joblib", ".onnx", ".pt", ".pth", ".safetensors", "node_modules/", ".venv", ".git/", ".metriva/", "tests/", "scratch/")
+
+          with zipfile.ZipFile(whl) as zf:
+              w_names = zf.namelist()
+              bad_w = [n for n in w_names if any(tok in n.lower() for tok in forbidden)]
+              assert not bad_w, f"Forbidden files in wheel: {bad_w}"
+              ep = [n for n in w_names if n.endswith("entry_points.txt")]
+              assert len(ep) == 1 and "metriva = metriva.cli.main:app" in zf.read(ep[0]).decode("utf-8")
+
+          with tarfile.open(sdist, "r:gz") as tf:
+              s_names = tf.getnames()
+              bad_s = [n for n in s_names if any(tok in n.lower() for tok in forbidden)]
+              assert not bad_s, f"Forbidden files in sdist: {bad_s}"
+
+          for label, meta in (("Wheel", pkginfo.Wheel(str(whl))), ("Sdist", pkginfo.SDist(str(sdist)))):
+              assert meta.name == "metriva-ai"
+              assert meta.version == proj["version"]
+              assert meta.requires_python == ">=3.10"
+              assert meta.description_content_type == "text/markdown"
+              for extra in ("web", "vision", "nlp", "timeseries", "all"):
+                  assert extra in (meta.provides_extras or []), f"{label} missing extra {extra}"
+              print(f"[OK] {label}: {meta.name}=={meta.version} (Metadata {meta.metadata_version})")
+          EOF
+
+      - name: Upload built distributions for inspection
+        uses: actions/upload-artifact@v4
+        with:
+          name: metriva-ai-dist
+          path: dist/
+          if-no-files-found: error
+
+  clean-install-matrix:
+    name: Clean Wheel Install / Python ${{ matrix.python-version }}
+    needs: build-and-twine-check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: metriva-ai-dist
+          path: dist/
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Verify Core and optional extras in fresh isolated virtual environments
+        run: |
+          WHL=$(ls dist/*.whl)
+          for SCENARIO in core web vision nlp timeseries; do
+            VENV="/tmp/metriva_${SCENARIO}"
+            rm -rf "$VENV"
+            python -m venv "$VENV"
+            "$VENV/bin/python" -m pip install --upgrade pip --quiet
+            if [ "$SCENARIO" = "core" ]; then
+              "$VENV/bin/pip" install "$WHL"
+            else
+              "$VENV/bin/pip" install "${WHL}[${SCENARIO}]"
+            fi
+
+            "$VENV/bin/metriva" --help >/dev/null
+            "$VENV/bin/metriva" doctor --format json >/dev/null
+            if [ "$SCENARIO" = "web" ]; then
+              "$VENV/bin/metriva" agent start --help >/dev/null
+              "$VENV/bin/metriva" web start --help >/dev/null
+            fi
+
+            "$VENV/bin/python" - "$SCENARIO" << 'EOF'
+          import importlib, importlib.metadata as md, sys
+          import numpy as np
+          from sklearn.linear_model import LogisticRegression
+          import metriva
+          from metriva import MetrivaClient, evaluate_model
+
+          scenario = sys.argv[1]
+          assert metriva.__version__
+          installed = {d.metadata["Name"].lower() for d in md.distributions() if d.metadata.get("Name")}
+
+          if scenario == "core":
+              forbidden = {"fastapi", "uvicorn", "pillow", "nltk", "torch", "tensorflow", "xgboost", "lightgbm", "shap", "reportlab"}
+              leaked = sorted(forbidden & installed)
+              assert not leaked, f"Unexpected optional packages in Core install: {leaked}"
+
+          X = np.array([[0.0, 1.0], [1.0, 0.0], [0.2, 0.8], [0.9, 0.1]])
+          y = np.array([0, 1, 0, 1])
+          clf = LogisticRegression().fit(X, y)
+          with MetrivaClient() as client:
+              res = evaluate_model(clf, X, y)
+              assert res.metrics["accuracy"] >= 0.5
+              _ = client.inspect_artifact
+
+          extras_map = {
+              "web": ("fastapi", "uvicorn", "httpx", "multipart"),
+              "vision": ("PIL",),
+              "nlp": ("nltk",),
+              "timeseries": ("pandas", "scipy"),
+          }
+          for mod in extras_map.get(scenario, ()):
+              importlib.import_module(mod)
+          print(f"[OK] scenario={scenario} python={sys.version.split()[0]} version={metriva.__version__}")
+          EOF
+            rm -rf "$VENV"
+          done
+
+  verify-all-extra:
+    name: Verify metriva-ai[all] Install (Ubuntu / Python 3.12)
+    needs: build-and-twine-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download built distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: metriva-ai-dist
+          path: dist/
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install metriva-ai[all] from wheel and verify SDK + CLI
+        run: |
+          WHL=$(ls dist/*.whl)
+          python -m venv /tmp/metriva_all
+          /tmp/metriva_all/bin/python -m pip install --upgrade pip --quiet
+          /tmp/metriva_all/bin/pip install "${WHL}[all]"
+          /tmp/metriva_all/bin/metriva --help >/dev/null
+          /tmp/metriva_all/bin/metriva doctor --format json >/dev/null
+          /tmp/metriva_all/bin/python -c "import metriva, torch, tensorflow, xgboost, lightgbm, onnxruntime, PIL, nltk, pandas, scipy, shap, reportlab, fastapi; print('ALL EXTRA OK:', metriva.__version__)"
+          rm -rf /tmp/metriva_all

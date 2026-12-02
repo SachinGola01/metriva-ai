@@ -153,6 +153,8 @@ activemq-data/
 .env
 .envrc
 .venv
+.venv-release/
+.tmp-release-test/
 env/
 venv/
 ENV/

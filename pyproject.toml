@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=70.1"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -52,6 +52,7 @@ dependencies = [
 Homepage = "https://github.com/SachinGola01/metriva-ai"
 Repository = "https://github.com/SachinGola01/metriva-ai"
 Documentation = "https://github.com/SachinGola01/metriva-ai/tree/main/docs"
+Changelog = "https://github.com/SachinGola01/metriva-ai/blob/main/CHANGELOG.md"
 Issues = "https://github.com/SachinGola01/metriva-ai/issues"
 
 [project.scripts]
