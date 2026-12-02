@@ -37,6 +37,16 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
                 f"  Universal Domain: {univ.get('domain')} | "
                 f"Scenarios: {len(univ.get('robustness_scenarios') or [])}"
             )
+        dp = data.get("data_preparation") or {}
+        if isinstance(dp, dict) and dp.get("available"):
+            orig = dp.get("original_summary") or {}
+            prep = dp.get("prepared_summary") or {}
+            lines.append(
+                f"  Data Preparation (seed={dp.get('random_seed', 42)}): "
+                f"rows={orig.get('row_count')}->{prep.get('row_count')}, "
+                f"missing={orig.get('missing_cell_count')}->{prep.get('missing_cell_count')}, "
+                f"approved={dp.get('approved_step_ids', [])}"
+            )
         recs = (data.get("advisor") or {}).get("recommendations") or []
         if recs:
             lines.append(f"  Recommendations ({len(recs)}):")
@@ -66,9 +76,7 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
                 f"Recall={an.get('recall')}, F1={an.get('f1')}, FPR={an.get('false_positive_rate')}"
             )
         if data.get("robustness_scenarios"):
-            lines.append(
-                f"  Robustness Scenarios: {len(data.get('robustness_scenarios') or [])}"
-            )
+            lines.append(f"  Robustness Scenarios: {len(data.get('robustness_scenarios') or [])}")
         adv = data.get("adversarial")
         if isinstance(adv, dict):
             lines.append(
@@ -210,6 +218,17 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
         lines.append("MetrivaAI Unified Model Audit Report")
         lines.append(f"  Status: {data.get('audit_result', {}).get('status')}")
         lines.append(f"  Scores: {data.get('scores')}")
+        dp = data.get("preparation_outcome")
+        if isinstance(dp, dict):
+            orig = dp.get("original_summary") or {}
+            prep = dp.get("prepared_summary") or {}
+            lines.append(
+                f"  Data Preparation: mode={dp.get('config', {}).get('mode')}, "
+                f"seed={dp.get('random_seed')}, "
+                f"rows={orig.get('row_count')}->{prep.get('row_count')}, "
+                f"missing={orig.get('missing_cell_count')}->{prep.get('missing_cell_count')}, "
+                f"quality={orig.get('data_quality_score')}->{prep.get('data_quality_score')}"
+            )
     else:
         lines.append("MetrivaAI Report")
         for key in list(data.keys())[:12]:

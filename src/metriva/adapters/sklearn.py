@@ -12,6 +12,112 @@ from metriva.adapters.exceptions import AdapterError, ModelError, UnsupportedMod
 from metriva.core.enums import FrameworkType, TaskType
 from metriva.core.models import ModelMetadata
 
+_SCALER_CLASS_NAMES = frozenset(
+    {
+        "StandardScaler",
+        "MinMaxScaler",
+        "RobustScaler",
+        "MaxAbsScaler",
+        "Normalizer",
+        "QuantileTransformer",
+        "PowerTransformer",
+    }
+)
+_ENCODER_CLASS_NAMES = frozenset(
+    {
+        "OneHotEncoder",
+        "OrdinalEncoder",
+        "TargetEncoder",
+        "LabelEncoder",
+        "MultiLabelBinarizer",
+        "CountVectorizer",
+        "TfidfVectorizer",
+    }
+)
+_IMPUTER_CLASS_NAMES = frozenset(
+    {"SimpleImputer", "KNNImputer", "IterativeImputer", "MissingIndicator"}
+)
+
+
+def _walk_sklearn_transformers(
+    estimator: Any,
+    scalers: list[str],
+    encoders: list[str],
+    imputers: list[str],
+    expected_columns: list[str],
+    state: dict[str, bool],
+) -> None:
+    if estimator is None or isinstance(estimator, str):
+        return
+    cls_name = type(estimator).__name__
+    if cls_name in _SCALER_CLASS_NAMES:
+        scalers.append(cls_name)
+    if cls_name in _ENCODER_CLASS_NAMES:
+        encoders.append(cls_name)
+    if cls_name in _IMPUTER_CLASS_NAMES:
+        imputers.append(cls_name)
+
+    steps = getattr(estimator, "steps", None)
+    if isinstance(steps, (list, tuple)):
+        for _step_name, step_est in steps:
+            _walk_sklearn_transformers(
+                step_est, scalers, encoders, imputers, expected_columns, state
+            )
+
+    transformer_list = getattr(estimator, "transformers_", None) or getattr(
+        estimator, "transformers", None
+    )
+    if isinstance(transformer_list, (list, tuple)):
+        state["has_column_transformer"] = True
+        for entry in transformer_list:
+            if not isinstance(entry, (list, tuple)) or len(entry) < 3:
+                continue
+            _t_name, trans_est, cols = entry[0], entry[1], entry[2]
+            if isinstance(cols, (list, tuple, set)):
+                for col in cols:
+                    if isinstance(col, str) and col not in expected_columns:
+                        expected_columns.append(col)
+            _walk_sklearn_transformers(
+                trans_est, scalers, encoders, imputers, expected_columns, state
+            )
+
+    sub_transformers = getattr(estimator, "transformer_list", None)
+    if isinstance(sub_transformers, (list, tuple)):
+        for entry in sub_transformers:
+            if isinstance(entry, (list, tuple)) and len(entry) >= 2:
+                _walk_sklearn_transformers(
+                    entry[1], scalers, encoders, imputers, expected_columns, state
+                )
+
+
+def _inspect_sklearn_pipeline_preprocessing(model: Any) -> dict[str, Any]:
+    """Summarize internal preprocessing stages inside a scikit-learn Pipeline."""
+    scalers: list[str] = []
+    encoders: list[str] = []
+    imputers: list[str] = []
+    expected_columns: list[str] = []
+    state = {"has_column_transformer": False}
+    _walk_sklearn_transformers(model, scalers, encoders, imputers, expected_columns, state)
+
+    hints: dict[str, Any] = {
+        "has_internal_preprocessing": bool(
+            scalers or encoders or imputers or state["has_column_transformer"]
+        ),
+        "has_internal_scaler": bool(scalers),
+        "has_internal_encoder": bool(encoders),
+        "has_internal_imputer": bool(imputers),
+        "has_scaler": bool(scalers),
+        "has_encoder": bool(encoders),
+        "has_imputer": bool(imputers),
+        "has_column_transformer": state["has_column_transformer"],
+        "scaler_steps": scalers,
+        "encoder_steps": encoders,
+        "imputer_steps": imputers,
+    }
+    if expected_columns:
+        hints["expected_input_columns"] = expected_columns
+    return hints
+
 
 class SklearnAdapter(BaseModelAdapter):
     """Concrete adapter for fitted scikit-learn estimators and Pipelines."""
@@ -135,11 +241,15 @@ class SklearnAdapter(BaseModelAdapter):
             "is_pipeline": is_pipeline,
         }
         if is_pipeline:
-            extra_meta["pipeline_steps"] = [
-                (name, type(step).__name__) for name, step in self.model.steps
-            ]
+            step_names = [(name, type(step).__name__) for name, step in self.model.steps]
+            extra_meta["pipeline_steps"] = step_names
+            preprocessing_hints = _inspect_sklearn_pipeline_preprocessing(self.model)
+            extra_meta.update(preprocessing_hints)
         if n_features is not None:
             extra_meta["n_features_in"] = int(n_features)
+        feature_names_in = getattr(self.model, "feature_names_in_", None)
+        if feature_names_in is not None:
+            extra_meta["feature_names_in"] = [str(name) for name in feature_names_in]
 
         return ModelMetadata(
             model_name=self._default_model_name(),

@@ -223,7 +223,158 @@ export interface StructuredAuditReport {
     throughput_samples_per_sec?: number | null;
   };
   universal?: Record<string, unknown>;
+  data_preparation?: {
+    available: boolean;
+    reason?: string;
+    random_seed?: number;
+    original_summary?: DatasetSnapshotSummary;
+    prepared_summary?: DatasetSnapshotSummary;
+    approved_step_ids?: string[];
+    rejected_step_ids?: string[];
+    compatibility_after?: ModelCompatibilityReport;
+    operations?: AppliedPreparationOperation[];
+    config?: Record<string, unknown>;
+  };
   visualizations?: ChartSpec[];
+}
+
+export type PreparationMode = "manual" | "assisted" | "automatic";
+export type TransformationSafety = "safe" | "approval_required" | "unsafe";
+export type ProblemCategory = "data_quality" | "model_compatibility" | "model_limitation";
+export type ModelCompatibilityStatus =
+  | "compatible"
+  | "requires_preprocessing"
+  | "incompatible";
+
+export interface CompatibilityIssue {
+  issue_id: string;
+  category: ProblemCategory;
+  severity: string;
+  title: string;
+  explanation: string;
+  recommended_action: string;
+  repairable_by_data_prep: boolean;
+  requires_user_approval: boolean;
+  affected_columns: string[];
+  evidence: Record<string, unknown>;
+}
+
+export interface ModelCompatibilityReport {
+  status: ModelCompatibilityStatus;
+  ready_for_audit: boolean;
+  model_framework: string | null;
+  model_class: string | null;
+  is_pipeline: boolean;
+  has_internal_preprocessing: boolean;
+  has_internal_scaler: boolean;
+  has_internal_encoder: boolean;
+  has_internal_imputer: boolean;
+  expected_feature_count: number | null;
+  actual_feature_count: number | null;
+  expected_feature_names: string[];
+  actual_feature_names: string[];
+  missing_required_features: string[];
+  unexpected_extra_features: string[];
+  order_mismatch: boolean;
+  blocking_reasons: string[];
+  data_quality_issues: CompatibilityIssue[];
+  model_compatibility_issues: CompatibilityIssue[];
+  model_limitations: CompatibilityIssue[];
+  summary: string;
+}
+
+export interface DatasetSnapshotSummary {
+  row_count: number;
+  column_count: number;
+  columns: string[];
+  dtypes: Record<string, string>;
+  missing_cell_count: number;
+  missing_pct: number;
+  duplicate_row_count: number;
+  infinite_value_count: number;
+  invalid_numeric_count: number;
+  data_quality_score: number | null;
+}
+
+export interface PreparationStepSpec {
+  step_id: string;
+  operation: string;
+  title: string;
+  description: string;
+  reason: string;
+  safety: TransformationSafety;
+  category: ProblemCategory;
+  target_columns: string[];
+  parameters: Record<string, unknown>;
+  default_enabled_in_assisted: boolean;
+  requires_approval: boolean;
+  blocked_in_eval_split: boolean;
+  side_effect_warning: string | null;
+}
+
+export interface AppliedPreparationOperation {
+  step_id: string;
+  operation: string;
+  status: string;
+  safety: TransformationSafety;
+  affected_columns: string[];
+  rows_affected: number;
+  details: string;
+  fit_on_split: string;
+}
+
+export interface PreparationPlan {
+  mode: PreparationMode;
+  domain: string;
+  detected_target_column: string | null;
+  detected_time_column: string | null;
+  steps: PreparationStepSpec[];
+  safe_step_ids: string[];
+  approval_required_step_ids: string[];
+  blocked_step_ids: string[];
+  warnings: string[];
+  leakage_guards: string[];
+}
+
+export interface PrepareInspectResponse {
+  dataset_id: string;
+  execution_mode: ExecutionMode;
+  resolved_path: string;
+  inspection: {
+    domain: string;
+    mode: PreparationMode;
+    original_summary: DatasetSnapshotSummary;
+    compatibility: ModelCompatibilityReport | null;
+    plan: PreparationPlan;
+    detected_issues: CompatibilityIssue[];
+    data_quality: Record<string, unknown>;
+  };
+}
+
+export interface PrepareApplyResponse {
+  source_dataset_id: string;
+  execution_mode: ExecutionMode;
+  prepared_dataset: RegisteredDataset | null;
+  prepared_path: string;
+  prepared_filename: string;
+  metadata_path: string;
+  row_count: number;
+  feature_count: number;
+  feature_names: string[];
+  outcome: {
+    original_summary: DatasetSnapshotSummary;
+    prepared_summary: DatasetSnapshotSummary;
+    compatibility_before: ModelCompatibilityReport | null;
+    compatibility_after: ModelCompatibilityReport | null;
+    operations: AppliedPreparationOperation[];
+    approved_step_ids: string[];
+    rejected_step_ids: string[];
+    pending_approval_steps: PreparationStepSpec[];
+    blocked_operations: AppliedPreparationOperation[];
+    random_seed: number;
+    class_weight_recommendation: Record<string, number> | null;
+    warnings: string[];
+  };
 }
 
 export interface AgentStatus {

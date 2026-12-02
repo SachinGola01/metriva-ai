@@ -39,6 +39,12 @@ from metriva.drift import DriftConfig, DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityConfig, ExplainabilityResult
 from metriva.generalization import GeneralizationConfig, GeneralizationResult
+from metriva.preparation import (
+    ModelCompatibilityReport,
+    PreparationConfig,
+    PreparationInspectionResult,
+    PreparedDatasetBundle,
+)
 from metriva.reporting import (
     AuditHistoryComparison,
     AuditHistoryEntry,
@@ -866,6 +872,88 @@ def run_adversarial_test(
         )
 
 
+def inspect_dataset_preparation(
+    data: Any,
+    *,
+    target: Any = None,
+    feature_names: Sequence[str] | None = None,
+    config: PreparationConfig | None = None,
+    model: Any = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> PreparationInspectionResult:
+    """Stateless wrapper around ``MetrivaClient.inspect_dataset_preparation``."""
+    with _client_from_args(sdk_config) as client:
+        return client.inspect_dataset_preparation(
+            data,
+            target=target,
+            feature_names=feature_names,
+            config=config,
+            model=model,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def check_model_compatibility(
+    model: Any,
+    data: Any,
+    *,
+    target: Any = None,
+    feature_names: Sequence[str] | None = None,
+    config: PreparationConfig | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> ModelCompatibilityReport:
+    """Stateless wrapper around ``MetrivaClient.check_model_compatibility``."""
+    with _client_from_args(sdk_config) as client:
+        return client.check_model_compatibility(
+            model,
+            data,
+            target=target,
+            feature_names=feature_names,
+            config=config,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
+def prepare_dataset(
+    data: Any,
+    *,
+    eval_data: Any | None = None,
+    target: Any = None,
+    eval_target: Any | None = None,
+    feature_names: Sequence[str] | None = None,
+    config: PreparationConfig | None = None,
+    model: Any = None,
+    eval_fraction: float | None = None,
+    split_role: str = "train",
+    export_stem: str | None = None,
+    framework: FrameworkType | str | None = None,
+    adapter_name: str | None = None,
+    sdk_config: MetrivaConfig | SDKConfig | None = None,
+) -> PreparedDatasetBundle:
+    """Stateless wrapper around ``MetrivaClient.prepare_dataset``."""
+    with _client_from_args(sdk_config) as client:
+        return client.prepare_dataset(
+            data,
+            eval_data=eval_data,
+            target=target,
+            eval_target=eval_target,
+            feature_names=feature_names,
+            config=config,
+            model=model,
+            eval_fraction=eval_fraction,
+            split_role=split_role,
+            export_stem=export_stem,
+            framework=framework,
+            adapter_name=adapter_name,
+        )
+
+
 __all__ = [
     "analyze_generalization",
     "assess_deployment",
@@ -874,6 +962,7 @@ __all__ = [
     "audit_universal_domain",
     "build_report",
     "calculate_model_health",
+    "check_model_compatibility",
     "compare_models",
     "compare_report_history",
     "detect_model_drift",
@@ -881,11 +970,13 @@ __all__ = [
     "explain_model",
     "export_report",
     "generate_recommendations",
+    "inspect_dataset_preparation",
     "inspect_model_artifact",
     "list_report_history",
     "load_model",
     "load_report_history",
     "load_sdk_config",
+    "prepare_dataset",
     "run_advanced_testing",
     "run_adversarial_test",
     "run_perturbation_analysis",

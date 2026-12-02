@@ -31,6 +31,7 @@ from metriva.drift import DriftResult
 from metriva.evaluation import EvaluationResult
 from metriva.explainability import ExplainabilityResult
 from metriva.generalization import GeneralizationResult
+from metriva.preparation import ModelCompatibilityReport, PreparationOutcome
 from metriva.robustness import (
     ModelTestFinding,
     PerturbationAnalysisReport,
@@ -65,6 +66,8 @@ class ModelAuditReport(MetrivaDomainModel):
     advisor: AdvisorResult | None = None
     health: ModelHealthResult | None = None
     advanced_testing: AdvancedTestingResult | None = None
+    preparation_outcome: PreparationOutcome | None = None
+    compatibility_report: ModelCompatibilityReport | None = None
     scores: dict[str, float | None] = Field(default_factory=dict)
     findings: list[ModelTestFinding] = Field(default_factory=list)
     recommendations: list[Recommendation] = Field(default_factory=list)
@@ -172,8 +175,7 @@ def summarize_result(result: Any) -> str:
     """Format a concise, readable summary for any MetrivaAI result contract."""
     if isinstance(result, EvaluationResult):
         metric_parts = [
-            f"{k}={v:.4f}" if v is not None else f"{k}=undefined"
-            for k, v in result.metrics.items()
+            f"{k}={v:.4f}" if v is not None else f"{k}=undefined" for k, v in result.metrics.items()
         ]
         metrics_str = ", ".join(metric_parts) if metric_parts else "none"
         return (

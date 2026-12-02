@@ -125,6 +125,8 @@ def _render_audit_sections(
         ("advisor", "Improvement Advisor"),
         ("deployment", "Deployment"),
     ]
+    if rep.data_preparation.get("available"):
+        nav_items.append(("data-preparation", "Data Preparation"))
     if rep.universal:
         nav_items.append(("universal", "Domain Breakdown"))
     nav_items.extend(
@@ -377,8 +379,7 @@ def _render_audit_sections(
             ),
             (
                 "Prediction Drift",
-                f"{pd_blk.get('drifted')} "
-                f"(unavailable_reason={pd_blk.get('unavailable_reason')})",
+                f"{pd_blk.get('drifted')} (unavailable_reason={pd_blk.get('unavailable_reason')})",
             ),
             (
                 "Concept Drift Suspected",
@@ -567,6 +568,71 @@ def _render_audit_sections(
         f"<h2>J. Deployment Performance</h2>{dep_inner}</section>"
     )
 
+    prep_html = ""
+    if rep.data_preparation.get("available"):
+        dp = rep.data_preparation
+        orig = dp.get("original_summary") or {}
+        prep = dp.get("prepared_summary") or {}
+        compat_a = dp.get("compatibility_after") or dp.get("compatibility_before") or {}
+        cfg_block = dp.get("config") or {}
+        p_rows: list[tuple[str, Any]] = [
+            ("Preparation Mode", str(cfg_block.get("mode", "assisted")).upper()),
+            ("Random Seed", dp.get("random_seed", cfg_block.get("random_seed", 42))),
+            (
+                "Original -> Prepared Rows",
+                f"{orig.get('row_count', 'n/a')} -> {prep.get('row_count', 'n/a')}",
+            ),
+            (
+                "Original -> Prepared Columns",
+                f"{orig.get('column_count', 'n/a')} -> {prep.get('column_count', 'n/a')}",
+            ),
+            (
+                "Missing Cells (Original -> Prepared)",
+                f"{orig.get('missing_cell_count', 0)} -> {prep.get('missing_cell_count', 0)}",
+            ),
+            (
+                "Data Quality Score (Before -> After)",
+                f"{_fmt_num(orig.get('data_quality_score'), 1)} -> "
+                f"{_fmt_num(prep.get('data_quality_score'), 1)}",
+            ),
+            (
+                "Approved Steps Applied",
+                ", ".join(dp.get("approved_step_ids") or []) or "none",
+            ),
+            (
+                "Rejected Steps",
+                ", ".join(dp.get("rejected_step_ids") or []) or "none",
+            ),
+            (
+                "Model Compatibility Status",
+                f"{str(compat_a.get('status', 'n/a')).upper()} — {compat_a.get('summary', '')}",
+            ),
+        ]
+        ops_rows = "".join(
+            f"<tr><td>{_esc(op.get('step_id'))}</td>"
+            f"<td>{_badge(op.get('safety'))}</td>"
+            f"<td>{_esc(op.get('status'))}</td>"
+            f"<td>{_esc(op.get('fit_on_split', 'train'))}</td>"
+            f"<td>{_esc(op.get('details'))}</td></tr>"
+            for op in (dp.get("operations") or [])
+            if isinstance(op, dict)
+        )
+        ops_table = (
+            '<h3>Preparation Operations & Safety Gating</h3><div class="table-wrap"><table>'
+            "<thead><tr><th>Step</th><th>Safety</th><th>Status</th>"
+            "<th>Fit Split</th><th>Details</th></tr></thead>"
+            f"<tbody>{ops_rows}</tbody></table></div>"
+            if ops_rows
+            else ""
+        )
+        prep_html = (
+            '<section id="data-preparation" class="card">'
+            "<h2>Data Preparation, Compatibility & Provenance</h2>"
+            + _kv_table(p_rows)
+            + ops_table
+            + "</section>"
+        )
+
     univ_html = ""
     if rep.universal:
         u = rep.universal
@@ -637,10 +703,7 @@ def _render_audit_sections(
             )
         univ_html = (
             '<section id="universal" class="card">'
-            "<h2>Universal Domain Breakdown</h2>"
-            + _kv_table(u_rows)
-            + scen_html
-            + "</section>"
+            "<h2>Universal Domain Breakdown</h2>" + _kv_table(u_rows) + scen_html + "</section>"
         )
 
     # K. Limitations
@@ -702,6 +765,7 @@ def _render_audit_sections(
             xai_html,
             adv_html,
             dep_html,
+            prep_html,
             univ_html,
             lim_html,
             viz_html,

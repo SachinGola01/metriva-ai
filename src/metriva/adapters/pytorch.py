@@ -12,6 +12,42 @@ from metriva.core.enums import FrameworkType
 from metriva.core.models import ModelMetadata
 
 
+def _infer_pytorch_input_hints(model: Any) -> dict[str, Any]:
+    """Extract first-layer shape expectations from a torch.nn.Module when discoverable."""
+    hints: dict[str, Any] = {}
+    if not hasattr(model, "modules"):
+        return hints
+    try:
+        modules = list(model.modules())
+    except Exception:
+        return hints
+
+    last_out_features: int | None = None
+    for mod in modules:
+        if mod is model:
+            continue
+        cls_name = type(mod).__name__
+        if "first_layer_type" not in hints and (
+            hasattr(mod, "in_features") or hasattr(mod, "in_channels")
+        ):
+            hints["first_layer_type"] = cls_name
+        if "expected_input_features" not in hints and hasattr(mod, "in_features"):
+            in_feat = getattr(mod, "in_features", None)
+            if isinstance(in_feat, int) and in_feat > 0:
+                hints["expected_input_features"] = in_feat
+        if "expected_input_channels" not in hints and hasattr(mod, "in_channels"):
+            in_ch = getattr(mod, "in_channels", None)
+            if isinstance(in_ch, int) and in_ch > 0:
+                hints["expected_input_channels"] = in_ch
+        out_feat = getattr(mod, "out_features", None)
+        if isinstance(out_feat, int) and out_feat > 0:
+            last_out_features = out_feat
+
+    if last_out_features is not None:
+        hints["expected_output_features"] = last_out_features
+    return hints
+
+
 class PyTorchAdapter(BaseModelAdapter):
     """Adapter for in-memory PyTorch ``torch.nn.Module`` models."""
 
@@ -71,6 +107,7 @@ class PyTorchAdapter(BaseModelAdapter):
         devices = sorted({str(p.device) for p in params})
         dtypes = sorted({str(p.dtype) for p in params})
         submodules = [name for name, _ in self.model.named_modules() if name]
+        input_shape_hints = _infer_pytorch_input_hints(self.model)
 
         return ModelMetadata(
             model_name=self._default_model_name(),
@@ -88,6 +125,7 @@ class PyTorchAdapter(BaseModelAdapter):
                 "devices": devices,
                 "dtypes": dtypes,
                 "training_mode": bool(getattr(self.model, "training", False)),
+                **input_shape_hints,
             },
         )
 

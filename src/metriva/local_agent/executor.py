@@ -39,9 +39,18 @@ from metriva.local_agent.contracts import (
     AgentJobStatusResponse,
     AgentPairRequest,
     AgentPairResponse,
+    AgentPrepareApplyRequest,
+    AgentPrepareInspectRequest,
     AgentUploadDatasetResponse,
     AgentUploadModelResponse,
     AgentVersionResponse,
+)
+from metriva.preparation import (
+    DataPreparationEngine,
+    ErrorRecoveryTranslator,
+    PreparationConfig,
+    PreparationMode,
+    load_tabular_file_raw,
 )
 from metriva.reporting import ReportBuilder, export_report
 from metriva.reporting.serializers import payload_to_dict
@@ -240,9 +249,7 @@ class LocalAgentExecutor:
             raise ValidationError("Uploaded model file is empty (0 bytes).")
         max_bytes = self.config.max_model_size_mb * 1024 * 1024
         validate_upload_size(len(content), max_bytes=max_bytes)
-        safe_name = validate_upload_filename(
-            filename, allowed_extensions=ALLOWED_MODEL_EXTENSIONS
-        )
+        safe_name = validate_upload_filename(filename, allowed_extensions=ALLOWED_MODEL_EXTENSIONS)
         dest_dir = self._resolve_upload_dir("models")
         existing_matches = [
             p
@@ -471,9 +478,7 @@ class LocalAgentExecutor:
                 try:
                     loaded_obj = torch.jit.load(str(model_path), map_location="cpu")
                 except Exception:
-                    loaded_obj = torch.load(
-                        str(model_path), map_location="cpu", weights_only=False
-                    )
+                    loaded_obj = torch.load(str(model_path), map_location="cpu", weights_only=False)
                 if not isinstance(loaded_obj, torch.nn.Module):
                     raise ModelLoadError(
                         f"PyTorch file '{model_path.name}' is not a full torch.nn.Module or "
@@ -507,9 +512,7 @@ class LocalAgentExecutor:
 
             if fmt == ArtifactFormat.LIGHTGBM_TEXT:
                 if importlib.util.find_spec("lightgbm") is None:
-                    raise MissingDependencyError(
-                        "lightgbm", ["lightgbm"], install_extra="lightgbm"
-                    )
+                    raise MissingDependencyError("lightgbm", ["lightgbm"], install_extra="lightgbm")
                 lgb = importlib.import_module("lightgbm")
                 booster = lgb.Booster(model_file=str(model_path))
                 return load_model(booster, model_ref=model_path)
@@ -577,6 +580,208 @@ class LocalAgentExecutor:
             "timestamp_column": dom_loaded.timestamp_column,
             "warnings": list(dom_loaded.warnings),
         }
+
+    def _build_prep_config_from_payload(
+        self,
+        *,
+        domain: str,
+        mode: str,
+        target_column: str | None,
+        time_column: str | None,
+        approved_step_ids: list[str] | None = None,
+        rejected_step_ids: list[str] | None = None,
+        overrides: dict[str, Any] | None = None,
+        export_dir: Path | None = None,
+        export_format: str | None = None,
+    ) -> PreparationConfig:
+        raw_cfg: dict[str, Any] = dict(overrides or {})
+        raw_cfg.setdefault("domain", domain)
+        raw_cfg.setdefault("mode", PreparationMode(mode.lower().strip()))
+        if target_column is not None:
+            raw_cfg["target_column"] = target_column
+        if time_column is not None:
+            raw_cfg["time_column"] = time_column
+        if approved_step_ids is not None:
+            existing = list(raw_cfg.get("approved_step_ids") or [])
+            raw_cfg["approved_step_ids"] = list(dict.fromkeys([*existing, *approved_step_ids]))
+        if rejected_step_ids is not None:
+            existing_rej = list(raw_cfg.get("rejected_step_ids") or [])
+            raw_cfg["rejected_step_ids"] = list(dict.fromkeys([*existing_rej, *rejected_step_ids]))
+        if export_dir is not None:
+            raw_cfg["export_dir"] = str(export_dir)
+        if export_format is not None:
+            raw_cfg["export_format"] = export_format
+        return PreparationConfig.model_validate(raw_cfg)
+
+    def _load_model_or_meta_for_prep(
+        self,
+        model_path: str | None,
+        *,
+        trust_model: bool,
+    ) -> tuple[Any | None, dict[str, Any] | None]:
+        if not model_path:
+            return None, None
+        scoped_mp = validate_scoped_path(
+            model_path,
+            approved_roots=self.config.approved_directories,
+            must_exist=True,
+            expect_file=True,
+            field_name="model_path",
+        )
+        trust = trust_model or self.config.trust_pickle_default
+        insp_info = inspect_and_authorize_artifact(
+            scoped_mp,
+            trust_model=trust,
+            max_size_bytes=self.config.max_model_size_mb * 1024 * 1024,
+        )
+        if trust or not insp_info.requires_trust_opt_in:
+            try:
+                adapter = self._load_agent_model_artifact(scoped_mp, trust_model=trust)
+                return adapter, None
+            except Exception:
+                pass
+        cands = list(insp_info.candidate_frameworks or [])
+        return None, {
+            "framework": str(cands[0].value if hasattr(cands[0], "value") else cands[0])
+            if cands
+            else "unknown",
+            "model_class": scoped_mp.stem,
+        }
+
+    def _load_raw_data_for_prep(
+        self,
+        scoped_ds: Path,
+        *,
+        domain: str,
+        target_column: str | None,
+        time_column: str | None,
+    ) -> tuple[Any, Any, list[str] | None, str]:
+        if domain == ModelDomain.TABULAR.value:
+            raw = load_tabular_file_raw(scoped_ds)
+            return raw["data"], raw.get("target"), None, str(raw["format"])
+        from metriva.cli.loaders import load_domain_dataset
+
+        dom_loaded = load_domain_dataset(
+            scoped_ds,
+            domain=domain,
+            target_column=target_column,
+            timestamp_column=time_column,
+            allow_empty=True,
+        )
+        return (
+            dom_loaded.X,
+            dom_loaded.y,
+            list(dom_loaded.feature_names) if dom_loaded.feature_names else None,
+            "json",
+        )
+
+    def inspect_dataset_preparation(self, req: AgentPrepareInspectRequest) -> dict[str, Any]:
+        """Inspect messy local dataset, model compatibility, and safe vs gated repair steps."""
+        scoped_ds = validate_scoped_path(
+            req.dataset_path,
+            approved_roots=self.config.approved_directories,
+            must_exist=True,
+            expect_file=None if req.domain == "vision" else True,
+            field_name="dataset_path",
+        )
+        raw_data, raw_target, feat_names, _fmt = self._load_raw_data_for_prep(
+            scoped_ds,
+            domain=req.domain,
+            target_column=req.target_column,
+            time_column=req.time_column,
+        )
+        adapter, model_meta = self._load_model_or_meta_for_prep(
+            req.model_path, trust_model=req.trust_model
+        )
+        cfg = self._build_prep_config_from_payload(
+            domain=req.domain,
+            mode=req.mode,
+            target_column=req.target_column,
+            time_column=req.time_column,
+            overrides=req.preparation_config,
+        )
+        result = DataPreparationEngine().inspect(
+            raw_data,
+            target=raw_target,
+            feature_names=feat_names,
+            config=cfg,
+            model=adapter,
+            model_metadata=model_meta,
+        )
+        return {
+            "resolved_path": str(scoped_ds),
+            "inspection": result.model_dump(mode="json"),
+        }
+
+    def apply_dataset_preparation(self, req: AgentPrepareApplyRequest) -> dict[str, Any]:
+        """Run non-mutating preparation and save prepared dataset copy inside workspace."""
+        scoped_ds = validate_scoped_path(
+            req.dataset_path,
+            approved_roots=self.config.approved_directories,
+            must_exist=True,
+            expect_file=None if req.domain == "vision" else True,
+            field_name="dataset_path",
+        )
+        raw_data, raw_target, feat_names, detected_fmt = self._load_raw_data_for_prep(
+            scoped_ds,
+            domain=req.domain,
+            target_column=req.target_column,
+            time_column=req.time_column,
+        )
+        adapter, model_meta = self._load_model_or_meta_for_prep(
+            req.model_path, trust_model=req.trust_model
+        )
+        export_dir = self._resolve_upload_dir("prepared")
+        target_fmt = req.export_format or ("npz" if detected_fmt in {"npz", "npy"} else "csv")
+        safe_stem = req.export_stem or f"{scoped_ds.stem}_prepared_{uuid4().hex[:6]}"
+        cfg = self._build_prep_config_from_payload(
+            domain=req.domain,
+            mode=req.mode,
+            target_column=req.target_column,
+            time_column=req.time_column,
+            approved_step_ids=req.approved_step_ids,
+            rejected_step_ids=req.rejected_step_ids,
+            overrides=req.preparation_config,
+            export_dir=export_dir,
+            export_format=target_fmt,
+        )
+        bundle = DataPreparationEngine().prepare(
+            raw_data,
+            target=raw_target,
+            feature_names=feat_names,
+            config=cfg,
+            model=adapter,
+            model_metadata=model_meta,
+            export_stem=safe_stem,
+        )
+        exported_ds_path = bundle.outcome.exported_paths.get("dataset", "")
+        exported_name = Path(exported_ds_path).name if exported_ds_path else ""
+        return {
+            "source_path": str(scoped_ds),
+            "prepared_path": exported_ds_path,
+            "prepared_filename": exported_name,
+            "metadata_path": bundle.outcome.exported_paths.get("metadata", ""),
+            "domain": req.domain,
+            "dataset_format": target_fmt,
+            "row_count": bundle.outcome.prepared_summary.row_count,
+            "feature_count": len(bundle.feature_columns),
+            "feature_names": list(bundle.feature_columns),
+            "target_column": bundle.target_column,
+            "outcome": bundle.outcome.model_dump(mode="json"),
+        }
+
+    def resolve_prepared_export_file(self, filename: str) -> Path:
+        """Resolve an exported prepared file strictly inside the approved workspace."""
+        if not filename or Path(filename).name != filename or ".." in filename:
+            raise SecurityError("Invalid prepared export filename.")
+        prep_dir = self._resolve_upload_dir("prepared")
+        return validate_scoped_path(
+            prep_dir / filename,
+            approved_roots=self.config.approved_directories,
+            must_exist=True,
+            expect_file=True,
+            field_name="filename",
+        )
 
     def submit_audit(self, req: AgentAuditSubmitRequest) -> AgentJobStatusResponse:
         """Validate request security preconditions and enqueue bounded local audit."""
@@ -700,9 +905,11 @@ class LocalAgentExecutor:
             trust = req.trust_model or self.config.trust_pickle_default
             adapter = self._load_agent_model_artifact(model_path, trust_model=trust)
 
+            prep_bundle = None
             if (
                 req.domain == ModelDomain.TABULAR.value
                 and dataset_path.suffix.lower() not in {".npz", ".npy"}
+                and not (req.auto_prepare or req.preparation_config is not None)
             ):
                 loaded = load_tabular_dataset(
                     dataset_path, target_column=req.target_column, seed=req.seed
@@ -720,6 +927,43 @@ class LocalAgentExecutor:
                 ts_col: str | None = None
                 ts_vals: tuple[Any, ...] | None = None
                 cur_ts_vals: tuple[Any, ...] | None = None
+            elif req.domain == ModelDomain.TABULAR.value and (
+                req.auto_prepare or req.preparation_config is not None
+            ):
+                raw_loaded = load_tabular_file_raw(dataset_path)
+                prep_cfg = self._build_prep_config_from_payload(
+                    domain=req.domain,
+                    mode=str((req.preparation_config or {}).get("mode") or "assisted"),
+                    target_column=req.target_column,
+                    time_column=req.timestamp_column,
+                    overrides=req.preparation_config,
+                )
+                prep_engine = DataPreparationEngine()
+                compat_pre = prep_engine.check_compatibility(
+                    data=raw_loaded["data"],
+                    model=adapter,
+                    target=raw_loaded.get("target"),
+                    config=prep_cfg,
+                )
+                if compat_pre.status.value == "incompatible":
+                    reason = "; ".join(compat_pre.blocking_reasons) or compat_pre.summary
+                    raise ValidationError(reason)
+                prep_bundle = prep_engine.prepare(
+                    raw_loaded["data"],
+                    target=raw_loaded.get("target"),
+                    config=prep_cfg,
+                    model=adapter,
+                )
+                X_in = prep_bundle.train_features
+                y_in = prep_bundle.train_target
+                X_cur = None
+                y_cur = None
+                feat_names = (
+                    tuple(prep_bundle.feature_columns) if prep_bundle.feature_columns else None
+                )
+                ts_col = None
+                ts_vals = None
+                cur_ts_vals = None
             else:
                 dom_loaded = load_domain_dataset(
                     dataset_path,
@@ -832,6 +1076,14 @@ class LocalAgentExecutor:
                     )
                     report = report.model_copy(update={"deployment_assessment": dep})
 
+            if prep_bundle is not None:
+                report = report.model_copy(
+                    update={
+                        "preparation_outcome": prep_bundle.outcome,
+                        "compatibility_report": prep_bundle.outcome.compatibility_after,
+                    }
+                )
+
             if cancel_ev.is_set():
                 raise InterruptedError("Cancelled before report generation.")
 
@@ -913,7 +1165,8 @@ class LocalAgentExecutor:
                 )
             self._record_log("warning", "Local audit job cancelled", {"audit_id": audit_id})
         except (MetrivaError, Exception) as exc:
-            safe_err = redact_sensitive_text(str(exc))
+            detail = ErrorRecoveryTranslator.translate(exc)
+            safe_err = redact_sensitive_text(detail.what_happened)
             _LOGGER.error("Local Agent audit job failed: %s", safe_err)
             existing = self.repo.get_audit(audit_id)
             if existing is not None:
@@ -922,7 +1175,11 @@ class LocalAgentExecutor:
                         update={
                             "status": JobLifecycleStatus.FAILED,
                             "current_stage": "failed",
-                            "error_message": safe_err,
+                            "error_message": f"{safe_err} ({detail.recommended_action})",
+                            "summary": {
+                                **(existing.summary or {}),
+                                "actionable_error": detail.model_dump(mode="json"),
+                            },
                             "completed_at": datetime.now(timezone.utc),
                         }
                     )
@@ -1019,9 +1276,7 @@ class LocalAgentExecutor:
                 max_size_bytes=self.config.max_model_size_mb * 1024 * 1024,
             )
             label = (
-                req.model_names[idx]
-                if req.model_names and idx < len(req.model_names)
-                else mp.stem
+                req.model_names[idx] if req.model_names and idx < len(req.model_names) else mp.stem
             )
             resolved_models.append((label, mp))
 

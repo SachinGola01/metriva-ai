@@ -76,6 +76,15 @@ from metriva.generalization import (
     GeneralizationEngine,
     GeneralizationResult,
 )
+from metriva.preparation import (
+    DataPreparationEngine,
+    ErrorRecoveryTranslator,
+    ModelCompatibilityReport,
+    ModelCompatibilityStatus,
+    PreparationConfig,
+    PreparationInspectionResult,
+    PreparedDatasetBundle,
+)
 from metriva.reporting import (
     AuditHistoryComparison,
     AuditHistoryEntry,
@@ -98,7 +107,11 @@ from metriva.sdk.config import SDKConfig, resolve_sdk_config
 from metriva.sdk.exceptions import SDKError
 from metriva.sdk.results import ModelAuditReport, summarize_result
 from metriva.sdk.serialization import save_json, to_dict, to_json
-from metriva.sdk.utils import build_evaluation_config, normalize_optional_framework
+from metriva.sdk.utils import (
+    build_evaluation_config,
+    default_additional_metrics_for_task,
+    normalize_optional_framework,
+)
 from metriva.universal import (
     AdversarialAssessmentReport,
     AdversarialTestConfig,
@@ -215,6 +228,7 @@ class MetrivaClient:
         )
         self.benchmark_engine: BenchmarkEngine = BenchmarkEngine()
         self.deployment_engine: DeploymentReadinessEngine = DeploymentReadinessEngine()
+        self.preparation_engine: DataPreparationEngine = DataPreparationEngine()
         self.universal_engine: UniversalAuditEngine = UniversalAuditEngine(
             evaluation_engine=self.evaluation_engine
         )
@@ -356,9 +370,7 @@ class MetrivaClient:
             additional_metrics=additional_metrics,
             positive_label=positive_label,
             random_seed=(
-                random_seed
-                if random_seed is not None
-                else self.core_config.evaluation.random_seed
+                random_seed if random_seed is not None else self.core_config.evaluation.random_seed
             ),
             evaluation_options=evaluation_options,
         )
@@ -522,9 +534,7 @@ class MetrivaClient:
                 random_seed=self.core_config.evaluation.random_seed,
             )
             if (
-                evaluation_config is not None
-                or task_type is not None
-                or primary_metric is not None
+                evaluation_config is not None or task_type is not None or primary_metric is not None
             )
             else None
         )
@@ -935,6 +945,8 @@ class MetrivaClient:
         reference_dataset_metadata: DatasetMetadata | None = None,
         framework: FrameworkType | str | None = None,
         adapter_name: str | None = None,
+        preparation_config: PreparationConfig | None = None,
+        auto_prepare: bool = False,
     ) -> ModelAuditReport:
         """Execute a complete end-to-end local model audit returning ModelAuditReport."""
         self._ensure_open()
@@ -948,6 +960,41 @@ class MetrivaClient:
         try:
             adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
             model_meta = adapter.inspect_metadata()
+            prep_bundle: PreparedDatasetBundle | None = None
+            compat_report: ModelCompatibilityReport | None = None
+            if auto_prepare or preparation_config is not None:
+                prep_cfg = preparation_config or PreparationConfig()
+                compat_report = self.preparation_engine.check_compatibility(
+                    data=resolved_X,
+                    model=adapter,
+                    target=resolved_y,
+                    feature_names=list(feature_names) if feature_names is not None else None,
+                    config=prep_cfg,
+                )
+                if compat_report.status == ModelCompatibilityStatus.INCOMPATIBLE:
+                    reason = "; ".join(compat_report.blocking_reasons) or compat_report.summary
+                    raise SDKError(
+                        reason,
+                        context={
+                            "compatibility_report": compat_report.model_dump(mode="json"),
+                            "actionable_error": ErrorRecoveryTranslator.translate(
+                                reason
+                            ).model_dump(mode="json"),
+                        },
+                    )
+                prep_bundle = self.preparation_engine.prepare(
+                    resolved_X,
+                    target=resolved_y,
+                    feature_names=list(feature_names) if feature_names is not None else None,
+                    config=prep_cfg,
+                    model=adapter,
+                )
+                resolved_X = prep_bundle.train_features
+                if prep_bundle.train_target is not None:
+                    resolved_y = prep_bundle.train_target
+                if prep_bundle.feature_columns:
+                    feature_names = prep_bundle.feature_columns
+
             resolved_names = feature_names or (
                 model_meta.input_features if model_meta.input_features else None
             )
@@ -973,6 +1020,23 @@ class MetrivaClient:
                 if domain is not None
                 else infer_domain_from_task(eval_cfg.task_type)
             )
+            if (
+                evaluation_config is None
+                and additional_metrics is None
+                and resolved_domain == ModelDomain.TABULAR
+                and not eval_cfg.additional_metrics
+            ):
+                caps = adapter.get_capabilities()
+                auto_extras = [
+                    m
+                    for m in default_additional_metrics_for_task(
+                        eval_cfg.task_type,
+                        has_probabilities=(caps.predict_proba is True),
+                    )
+                    if m != eval_cfg.primary_metric
+                ]
+                if auto_extras:
+                    eval_cfg = eval_cfg.model_copy(update={"additional_metrics": auto_extras})
 
             if resolved_domain != ModelDomain.TABULAR:
                 base_u = universal_config or self.sdk_config.universal
@@ -1005,9 +1069,7 @@ class MetrivaClient:
                     dataset_metadata=ds_meta,
                 )
                 eval_u_res = univ_res.evaluation
-                metrics_map = (
-                    eval_u_res.to_audit_result_metrics() if eval_u_res is not None else {}
-                )
+                metrics_map = eval_u_res.to_audit_result_metrics() if eval_u_res is not None else {}
                 if univ_res.object_detection is not None:
                     od = univ_res.object_detection
                     metrics_map = {
@@ -1046,9 +1108,7 @@ class MetrivaClient:
                     started_at=started_at,
                     completed_at=completed_at,
                 )
-                u_scores: dict[str, float | None] = {
-                    k: float(v) for k, v in metrics_map.items()
-                }
+                u_scores: dict[str, float | None] = {k: float(v) for k, v in metrics_map.items()}
                 u_advisor_res: AdvisorResult | None = None
                 if include_advisor:
                     u_advisor_res = self.advisor_engine.advise(
@@ -1223,6 +1283,13 @@ class MetrivaClient:
                 advisor=advisor_res,
                 health=health_res,
                 advanced_testing=adv_res,
+                preparation_outcome=(prep_bundle.outcome if prep_bundle is not None else None),
+                compatibility_report=(
+                    prep_bundle.outcome.compatibility_after
+                    if prep_bundle is not None
+                    and prep_bundle.outcome.compatibility_after is not None
+                    else compat_report
+                ),
                 scores=scores,
                 findings=list(adv_res.findings),
                 recommendations=list(adv_res.recommendations),
@@ -1232,6 +1299,7 @@ class MetrivaClient:
                     "execution_mode": self.core_config.project.execution_mode.value,
                     "local_first": self.core_config.security.local_execution,
                     "project_name": self.core_config.project.name,
+                    "preparation_applied": prep_bundle is not None,
                 },
                 duration_seconds=max(0.0, time.perf_counter() - start_perf),
                 audited_at=completed_at,
@@ -1242,8 +1310,10 @@ class MetrivaClient:
         except MetrivaError:
             raise
         except Exception as exc:
+            detail = ErrorRecoveryTranslator.translate(exc)
             raise SDKError(
-                f"Model audit failed: {exc}",
+                f"Model audit failed: {detail.what_happened}",
+                context={"actionable_error": detail.model_dump(mode="json")},
                 cause=exc,
             ) from exc
 
@@ -1542,9 +1612,7 @@ class MetrivaClient:
         adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
         resolved_dom = normalize_model_domain(domain)
         resolved_reg = (
-            regime
-            if isinstance(regime, TestRegime)
-            else TestRegime(str(regime).strip().lower())
+            regime if isinstance(regime, TestRegime) else TestRegime(str(regime).strip().lower())
         )
         cfg = config or AdversarialTestConfig(
             enabled=True,
@@ -1553,12 +1621,94 @@ class MetrivaClient:
             epsilon=epsilon,
             max_char_edits=max_char_edits,
             random_seed=(
-                random_seed
-                if random_seed is not None
-                else self.core_config.evaluation.random_seed
+                random_seed if random_seed is not None else self.core_config.evaluation.random_seed
             ),
         )
         return _run_adv(adapter, X, y, domain=resolved_dom, config=cfg)
+
+    def inspect_dataset_preparation(
+        self,
+        data: Any,
+        *,
+        target: Any = None,
+        feature_names: Sequence[str] | None = None,
+        config: PreparationConfig | None = None,
+        model: Any = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> PreparationInspectionResult:
+        """Profile messy datasets, classify A/B/C compatibility, and propose a gated prep plan."""
+        self._ensure_open()
+        adapter = (
+            self.load_model(model, framework=framework, adapter_name=adapter_name)
+            if model is not None
+            else None
+        )
+        return self.preparation_engine.inspect(
+            data,
+            target=target,
+            feature_names=list(feature_names) if feature_names is not None else None,
+            config=config,
+            model=adapter,
+        )
+
+    def check_model_compatibility(
+        self,
+        model: Any,
+        data: Any,
+        *,
+        target: Any = None,
+        feature_names: Sequence[str] | None = None,
+        config: PreparationConfig | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> ModelCompatibilityReport:
+        """Validate pre-prediction compatibility between a model and dataset."""
+        self._ensure_open()
+        adapter = self.load_model(model, framework=framework, adapter_name=adapter_name)
+        return self.preparation_engine.check_compatibility(
+            data=data,
+            model=adapter,
+            target=target,
+            feature_names=list(feature_names) if feature_names is not None else None,
+            config=config,
+        )
+
+    def prepare_dataset(
+        self,
+        data: Any,
+        *,
+        eval_data: Any | None = None,
+        target: Any = None,
+        eval_target: Any | None = None,
+        feature_names: Sequence[str] | None = None,
+        config: PreparationConfig | None = None,
+        model: Any = None,
+        eval_fraction: float | None = None,
+        split_role: str = "train",
+        export_stem: str | None = None,
+        framework: FrameworkType | str | None = None,
+        adapter_name: str | None = None,
+    ) -> PreparedDatasetBundle:
+        """Execute split-safe data preparation without mutating inputs or original files."""
+        self._ensure_open()
+        adapter = (
+            self.load_model(model, framework=framework, adapter_name=adapter_name)
+            if model is not None
+            else None
+        )
+        return self.preparation_engine.prepare(
+            data,
+            eval_data=eval_data,
+            target=target,
+            eval_target=eval_target,
+            feature_names=list(feature_names) if feature_names is not None else None,
+            config=config,
+            model=adapter,
+            eval_fraction=eval_fraction,
+            split_role=split_role,
+            export_stem=export_stem,
+        )
 
 
 __all__ = ["MetrivaClient"]

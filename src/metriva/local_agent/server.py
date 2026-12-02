@@ -15,9 +15,16 @@ from metriva.local_agent.contracts import (
     AgentInspectDatasetRequest,
     AgentInspectModelRequest,
     AgentPairRequest,
+    AgentPrepareApplyRequest,
+    AgentPrepareInspectRequest,
 )
 from metriva.local_agent.executor import LocalAgentExecutor
-from metriva.security import validate_host_header, validate_origin_header, validate_sec_fetch_site
+from metriva.security import (
+    expand_loopback_origins,
+    validate_host_header,
+    validate_origin_header,
+    validate_sec_fetch_site,
+)
 
 
 def create_local_agent_app(
@@ -42,6 +49,7 @@ def create_local_agent_app(
     Header = fastapi.Header
     CORSMiddleware = cors.CORSMiddleware
     JSONResponse = responses.JSONResponse
+    Response = responses.Response
     BaseHTTPMiddleware = base_mw.BaseHTTPMiddleware
 
     active_exec = executor or LocalAgentExecutor(config=config)
@@ -56,14 +64,22 @@ def create_local_agent_app(
     app.state.executor = active_exec
 
     allowed_hosts = list(dict.fromkeys([*cfg.allowed_hosts, cfg.host]))
+    allowed_origins = expand_loopback_origins(cfg.allowed_origins)
 
     async def security_header_guard(request: Any, call_next: Any) -> Any:
         try:
-            validate_host_header(request.headers.get("host"), allowed_hosts=allowed_hosts)
+            host = request.headers.get("host")
+            validate_host_header(host, allowed_hosts=allowed_hosts)
             origin = request.headers.get("origin")
             if origin is not None:
-                validate_origin_header(origin, allowed_origins=cfg.allowed_origins)
-            validate_sec_fetch_site(request.headers.get("sec-fetch-site"), request.method)
+                validate_origin_header(origin, allowed_origins=allowed_origins)
+            validate_sec_fetch_site(
+                request.headers.get("sec-fetch-site"),
+                request.method,
+                origin_header=origin,
+                allowed_origins=allowed_origins,
+                host_header=host,
+            )
         except SecurityError as exc:
             return JSONResponse(status_code=403, content=exc.to_dict())
         return await call_next(request)
@@ -71,7 +87,7 @@ def create_local_agent_app(
     app.add_middleware(BaseHTTPMiddleware, dispatch=security_header_guard)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cfg.allowed_origins,
+        allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Authorization", "Content-Type"],
@@ -168,6 +184,43 @@ def create_local_agent_app(
             timestamp_column=body.timestamp_column,
         )
 
+    def post_prepare_inspect(
+        body: AgentPrepareInspectRequest,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return active_exec.inspect_dataset_preparation(body)
+
+    def post_prepare_apply(
+        body: AgentPrepareApplyRequest,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        return active_exec.apply_dataset_preparation(body)
+
+    def get_prepared_export(
+        filename: str,
+        authorization: str | None = Header(default=None),
+    ) -> Any:
+        _require_auth(authorization)
+        target_path = active_exec.resolve_prepared_export_file(filename)
+        suffix = target_path.suffix.lower()
+        media_type = (
+            "text/csv"
+            if suffix == ".csv"
+            else "application/json"
+            if suffix == ".json"
+            else "application/octet-stream"
+        )
+        return Response(
+            content=target_path.read_bytes(),
+            media_type=media_type,
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f'attachment; filename="{target_path.name}"',
+            },
+        )
+
     def post_audit(
         body: AgentAuditSubmitRequest,
         authorization: str | None = Header(default=None),
@@ -233,6 +286,9 @@ def create_local_agent_app(
     app.add_api_route("/heartbeat", post_heartbeat, methods=["POST"])
     app.add_api_route("/inspect/model", post_inspect_model, methods=["POST"])
     app.add_api_route("/inspect/dataset", post_inspect_dataset, methods=["POST"])
+    app.add_api_route("/prepare/inspect", post_prepare_inspect, methods=["POST"])
+    app.add_api_route("/prepare/apply", post_prepare_apply, methods=["POST"])
+    app.add_api_route("/prepare/export/{filename}", get_prepared_export, methods=["GET"])
     app.add_api_route("/upload/model", post_upload_model, methods=["POST"], status_code=201)
     app.add_api_route("/upload/dataset", post_upload_dataset, methods=["POST"], status_code=201)
     app.add_api_route("/audits", post_audit, methods=["POST"], status_code=202)

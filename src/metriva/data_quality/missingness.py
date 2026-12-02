@@ -95,9 +95,7 @@ def analyze_missing_values(
         )
 
     if excessive_cols:
-        max_pct = max(
-            c.missing_pct for c in column_reports if c.column in excessive_cols
-        )
+        max_pct = max(c.missing_pct for c in column_reports if c.column in excessive_cols)
         sev = (
             SeverityLevel.CRITICAL
             if max_pct >= config.critical_missing_threshold
@@ -178,6 +176,71 @@ def analyze_missing_values(
         empty_columns=empty_cols,
         columns=column_reports,
     )
+
+    inf_cols: list[str] = []
+    sentinel_cols: list[str] = []
+    for col in dataset.columns:
+        valid_mask = ~col.missing_mask
+        if not np.any(valid_mask):
+            continue
+        has_inf = False
+        has_sentinel = False
+        for val in col.values[valid_mask]:
+            if isinstance(val, (float, int, np.number)) and not isinstance(val, bool):
+                try:
+                    if np.isinf(float(val)):
+                        has_inf = True
+                except (TypeError, ValueError):
+                    pass
+            elif isinstance(val, str):
+                low = val.strip().lower()
+                if low in {"inf", "+inf", "-inf", "infinity", "+infinity", "-infinity"}:
+                    has_inf = True
+                elif low in {"na", "n/a", "null", "none", "nan", "?"}:
+                    has_sentinel = True
+        if has_inf:
+            inf_cols.append(col.name)
+        if has_sentinel:
+            sentinel_cols.append(col.name)
+
+    if inf_cols:
+        findings.append(
+            DataQualityFinding(
+                category="missing_values",
+                severity=SeverityLevel.HIGH,
+                affected_columns=inf_cols,
+                title="Infinite (+inf/-inf) values detected",
+                description=f"Infinite numeric values detected in columns: {inf_cols}.",
+                evidence={"infinite_columns": inf_cols},
+            )
+        )
+        recommendations.append(
+            Recommendation(
+                title="Replace infinite values before model evaluation",
+                description=f"Columns {inf_cols} contain +/-inf values.",
+                category=RecommendationCategory.DATA_QUALITY,
+                severity=SeverityLevel.HIGH,
+                evidence={"infinite_columns": inf_cols},
+                suggested_action="Convert +inf/-inf values to missing (NaN) and impute safely.",
+                confidence=0.92,
+            )
+        )
+
+    if sentinel_cols:
+        findings.append(
+            DataQualityFinding(
+                category="missing_values",
+                severity=SeverityLevel.MEDIUM,
+                affected_columns=sentinel_cols,
+                title="String sentinel missing tokens detected",
+                description=(
+                    f"String tokens representing missing data (e.g., N/A, null, ?) found in: "
+                    f"{sentinel_cols}."
+                ),
+                evidence={"sentinel_columns": sentinel_cols},
+            )
+        )
+
     return report, findings, recommendations
 
 

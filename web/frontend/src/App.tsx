@@ -13,6 +13,7 @@ import {
   RefreshCw,
   Settings,
   ShieldCheck,
+  Sparkles,
   WifiOff,
   X,
 } from "lucide-react";
@@ -28,6 +29,7 @@ import {
 import { AuditResultsPage } from "./pages/AuditResultsPage";
 import { ComparisonPage } from "./pages/ComparisonPage";
 import { DashboardPage } from "./pages/DashboardPage";
+import { DataPreparationPage } from "./pages/DataPreparationPage";
 import { DatasetsPage } from "./pages/DatasetsPage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ModelsPage } from "./pages/ModelsPage";
@@ -47,6 +49,7 @@ const NAV_ITEMS = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard, subtitle: "Health overview, agent status, and recent runs" },
   { id: "models", label: "Models", icon: Box, subtitle: "Select, upload, inspect, and manage local ML models" },
   { id: "datasets", label: "Datasets", icon: Database, subtitle: "Upload or register evaluation & drift datasets locally" },
+  { id: "prepare", label: "Prepare Data", icon: Sparkles, subtitle: "Inspect messy datasets, check model compatibility, and apply safe repairs" },
   { id: "new-audit", label: "New Audit", icon: PlayCircle, subtitle: "Configure and run a local-first ML audit pipeline" },
   { id: "results", label: "Audit Results", icon: Activity, subtitle: "Inspect Model Health Score, metrics, and reports" },
   { id: "comparison", label: "Model Comparison", icon: BarChart3, subtitle: "Benchmark and rank multiple candidate models" },
@@ -68,6 +71,7 @@ export const App: React.FC = () => {
   const [comparisons, setComparisons] = useState<ComparisonRecord[]>([]);
   const [settings, setSettings] = useState<SettingsPayload | null>(null);
   const [selectedAudit, setSelectedAudit] = useState<WebAuditRecord | null>(null);
+  const [prepDatasetId, setPrepDatasetId] = useState<string | null>(null);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -404,6 +408,23 @@ export const App: React.FC = () => {
             serverEnabled={settings?.allow_server_execution ?? false}
             onRefresh={loadAll}
             onOpenSettings={() => setActiveTab("settings")}
+            onPrepareDataset={(id) => {
+              setPrepDatasetId(id);
+              handleSelectTab("prepare");
+            }}
+            demoMode={demoMode}
+          />
+        )}
+        {activeTab === "prepare" && (
+          <DataPreparationPage
+            datasets={datasets}
+            models={models}
+            initialDatasetId={prepDatasetId}
+            onRefresh={loadAll}
+            onNavigateToAudit={(id) => {
+              if (id) setPrepDatasetId(id);
+              handleSelectTab("new-audit");
+            }}
             demoMode={demoMode}
           />
         )}
@@ -411,6 +432,7 @@ export const App: React.FC = () => {
           <NewAuditPage
             models={models}
             datasets={datasets}
+            initialDatasetId={prepDatasetId}
             agentStatus={dashboard?.agent_status ?? null}
             serverEnabled={settings?.allow_server_execution ?? false}
             onAuditStarted={(rec) => {

@@ -73,6 +73,8 @@ class CreateAuditRequest(MetrivaDomainModel):
     include_advisor: bool = True
     include_health: bool = True
     adversarial_epsilon: float = Field(default=0.05, gt=0.0, le=1.0)
+    auto_prepare: bool = False
+    preparation_config: dict[str, Any] | None = None
 
 
 class CreateComparisonRequest(MetrivaDomainModel):
@@ -195,6 +197,35 @@ class DashboardOverviewResponse(MetrivaDomainModel):
     agent_status: AgentStatusResponse
 
 
+class PrepareInspectRequest(MetrivaDomainModel):
+    """Inspect a registered dataset for quality issues, model compatibility, and repair steps."""
+
+    model_id: str | None = None
+    trust_model: bool = False
+    domain: str | None = None
+    target_column: str | None = None
+    time_column: str | None = None
+    mode: str = "assisted"
+    preparation_config: dict[str, Any] = Field(default_factory=dict)
+
+
+class PrepareApplyRequest(MetrivaDomainModel):
+    """Apply approved data preparation steps cleanly to produce a separate prepared dataset."""
+
+    model_id: str | None = None
+    trust_model: bool = False
+    domain: str | None = None
+    target_column: str | None = None
+    time_column: str | None = None
+    mode: str = "assisted"
+    approved_step_ids: list[str] = Field(default_factory=list)
+    rejected_step_ids: list[str] = Field(default_factory=list)
+    preparation_config: dict[str, Any] = Field(default_factory=dict)
+    export_format: str | None = None
+    register_prepared: bool = True
+    prepared_name: str | None = None
+
+
 __all__ = [
     "AgentStatusResponse",
     "AgentUploadSessionResponse",
@@ -208,5 +239,7 @@ __all__ = [
     "PaginatedAuditsResponse",
     "PaginatedDatasetsResponse",
     "PaginatedModelsResponse",
+    "PrepareApplyRequest",
+    "PrepareInspectRequest",
     "RegisterAgentRequest",
 ]

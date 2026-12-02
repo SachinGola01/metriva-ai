@@ -22,6 +22,7 @@ class ColumnDType(str, Enum):
     CATEGORICAL = "categorical"
     BOOLEAN = "boolean"
     DATETIME = "datetime"
+    TEXT = "text"
     OTHER = "other"
 
 
@@ -80,6 +81,10 @@ class ColumnProfile(MetrivaDomainModel):
     is_near_constant: bool = False
     is_empty: bool = False
     is_high_cardinality: bool = False
+    is_text: bool = False
+    is_potential_identifier: bool = False
+    infinite_value_count: int = Field(default=0, ge=0)
+    invalid_numeric_count: int = Field(default=0, ge=0)
     numeric_stats: NumericColumnStats | None = None
     categorical_distribution: CategoricalDistribution | None = None
 
@@ -98,10 +103,16 @@ class DatasetProfile(MetrivaDomainModel):
     categorical_column_count: int = Field(default=0, ge=0)
     boolean_column_count: int = Field(default=0, ge=0)
     datetime_column_count: int = Field(default=0, ge=0)
+    text_column_count: int = Field(default=0, ge=0)
     other_column_count: int = Field(default=0, ge=0)
     memory_usage_bytes: int = Field(default=0, ge=0)
     duplicate_row_count: int = Field(default=0, ge=0)
     duplicate_row_pct: float = Field(default=0.0, ge=0.0, le=1.0)
+    infinite_value_count: int = Field(default=0, ge=0)
+    invalid_numeric_count: int = Field(default=0, ge=0)
+    potential_target_column: str | None = None
+    potential_id_columns: list[str] = Field(default_factory=list)
+    potential_leakage_columns: list[str] = Field(default_factory=list)
     constant_columns: list[str] = Field(default_factory=list)
     near_constant_columns: list[str] = Field(default_factory=list)
     empty_columns: list[str] = Field(default_factory=list)
@@ -135,10 +146,12 @@ class MissingValueReport(MetrivaDomainModel):
 
 
 class DuplicateReport(MetrivaDomainModel):
-    """Summary of exact duplicate rows and identical columns."""
+    """Summary of exact duplicate rows, identifier duplicates, and identical columns."""
 
     duplicate_row_count: int = Field(default=0, ge=0)
     duplicate_row_pct: float = Field(default=0.0, ge=0.0, le=1.0)
+    duplicate_identifier_count: int = Field(default=0, ge=0)
+    conflicting_label_duplicate_count: int = Field(default=0, ge=0)
     subset_columns: list[str] | None = None
     duplicate_column_groups: list[list[str]] = Field(default_factory=list)
 

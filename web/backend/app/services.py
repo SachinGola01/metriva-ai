@@ -30,6 +30,17 @@ from metriva.local_agent import (
     AgentPairRequest,
     LocalAgentExecutor,
 )
+from metriva.local_agent.contracts import (
+    AgentPrepareApplyRequest,
+    AgentPrepareInspectRequest,
+)
+from metriva.preparation import (
+    DataPreparationEngine,
+    ErrorRecoveryTranslator,
+    PreparationConfig,
+    PreparationMode,
+    load_tabular_file_raw,
+)
 from metriva.reporting import ReportBuilder, export_report
 from metriva.reporting.serializers import payload_to_dict
 from metriva.sdk import AdversarialTestConfig, MetrivaClient, TestRegime, UniversalAuditConfig
@@ -64,6 +75,8 @@ from web.backend.app.schemas import (
     CreateModelRequest,
     DashboardOverviewResponse,
     HeartbeatAgentRequest,
+    PrepareApplyRequest,
+    PrepareInspectRequest,
     RegisterAgentRequest,
 )
 
@@ -258,11 +271,7 @@ class WebPlatformService:
         if self._local_agent_exec is not None:
             h = self._local_agent_exec.health()
             latest = self.repo.get_latest_agent()
-            token = (
-                self._agent_bearer_tokens.get(latest.agent_id)
-                if latest is not None
-                else None
-            )
+            token = self._agent_bearer_tokens.get(latest.agent_id) if latest is not None else None
             if not token:
                 token, _ = self._local_agent_exec.token_manager.issue(
                     agent_id=self._local_agent_exec.agent_id,
@@ -275,9 +284,7 @@ class WebPlatformService:
                 access_token=token,
                 max_model_size_mb=self._local_agent_exec.config.max_model_size_mb,
                 max_dataset_size_mb=self._local_agent_exec.config.max_dataset_size_mb,
-                approved_roots=[
-                    str(p) for p in self._local_agent_exec.config.approved_directories
-                ],
+                approved_roots=[str(p) for p in self._local_agent_exec.config.approved_directories],
             )
 
         agent = self.repo.get_latest_agent()
@@ -331,10 +338,10 @@ class WebPlatformService:
                         field_name="local_path",
                     )
                     res_insp = inspect_and_authorize_artifact(
-                scoped,
-                trust_model=True,
-                max_size_bytes=self.settings.max_upload_size_mb * 1024 * 1024,
-            )
+                        scoped,
+                        trust_model=True,
+                        max_size_bytes=self.settings.max_upload_size_mb * 1024 * 1024,
+                    )
                     inspected = payload_to_dict(res_insp)
                     inspected["resolved_path"] = str(scoped)
                 else:
@@ -360,9 +367,8 @@ class WebPlatformService:
 
         resolved_p = Path(str(inspected.get("resolved_path") or req.local_path))
         cands = [str(fw) for fw in inspected.get("candidate_frameworks") or []]
-        inferred_fw = (
-            req.framework
-            or str(inspected.get("inferred_framework") or (cands[0] if cands else "unknown"))
+        inferred_fw = req.framework or str(
+            inspected.get("inferred_framework") or (cands[0] if cands else "unknown")
         )
         merged_meta = dict(req.metadata)
         if inspected.get("missing_dependencies"):
@@ -399,9 +405,7 @@ class WebPlatformService:
         self._ensure_server_mode_enabled()
         max_bytes = self.settings.max_upload_size_mb * 1024 * 1024
         validate_upload_size(len(content), max_bytes=max_bytes)
-        safe_name = validate_upload_filename(
-            filename, allowed_extensions=ALLOWED_MODEL_EXTENSIONS
-        )
+        safe_name = validate_upload_filename(filename, allowed_extensions=ALLOWED_MODEL_EXTENSIONS)
         dest_dir = self.settings.upload_dir.expanduser().resolve() / "models"
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest_path = dest_dir / f"{uuid4().hex[:8]}_{safe_name}"
@@ -489,14 +493,10 @@ class WebPlatformService:
         )
         return self.repo.save_dataset(record)
 
-    def _profile_scoped_dataset(
-        self, scoped: Path, req: CreateDatasetRequest
-    ) -> dict[str, Any]:
+    def _profile_scoped_dataset(self, scoped: Path, req: CreateDatasetRequest) -> dict[str, Any]:
         size_bytes = scoped.stat().st_size if scoped.is_file() else 0
         if req.domain == "tabular" and scoped.suffix.lower() not in {".npz", ".npy"}:
-            loaded = load_tabular_dataset(
-                scoped, target_column=req.target_column, allow_empty=True
-            )
+            loaded = load_tabular_dataset(scoped, target_column=req.target_column, allow_empty=True)
             return {
                 "resolved_path": str(scoped),
                 "domain": "tabular",
@@ -588,6 +588,313 @@ class WebPlatformService:
         except SecurityError:
             _LOGGER.warning("Skipped deletion of non-scoped path during artifact cleanup.")
 
+    # -------------------------------------------------------- Data Preparation
+    def _agent_headers_for_prep(self) -> tuple[str, dict[str, str]]:
+        agent = self.repo.get_latest_agent()
+        if agent is None or agent.status != "online":
+            raise SecurityError(
+                "No Local Agent is connected. Start and pair `metriva agent start` before "
+                "preparing Local-First datasets."
+            )
+        token = self._agent_bearer_tokens.get(agent.agent_id)
+        if not token:
+            raise SecurityError(
+                "Local Agent session token is not present in memory; re-pair the Local Agent."
+            )
+        return agent.base_url.rstrip("/"), {"Authorization": f"Bearer {token}"}
+
+    def inspect_dataset_preparation(
+        self,
+        dataset_id: str,
+        req: PrepareInspectRequest,
+    ) -> dict[str, Any]:
+        ds_rec = self.repo.get_dataset(dataset_id)
+        if ds_rec is None:
+            raise ValidationError(f"Dataset '{dataset_id}' not found.")
+        model_rec = self.repo.get_model(req.model_id) if req.model_id else None
+        if req.model_id and model_rec is None:
+            raise ValidationError(f"Model '{req.model_id}' not found.")
+        eff_domain = req.domain or ds_rec.domain or "tabular"
+        eff_target = req.target_column or ds_rec.target_column
+        eff_time = req.time_column or ds_rec.timestamp_column
+
+        if ds_rec.execution_mode == WebExecutionMode.LOCAL_FIRST:
+            if not ds_rec.local_path:
+                raise ValidationError("Local-First dataset requires a local_path.")
+            agent_req = AgentPrepareInspectRequest(
+                dataset_path=ds_rec.local_path,
+                model_path=model_rec.local_path if model_rec else None,
+                trust_model=req.trust_model or bool(model_rec and model_rec.trust_approved),
+                domain=eff_domain,
+                target_column=eff_target,
+                time_column=eff_time,
+                mode=req.mode,
+                preparation_config=req.preparation_config,
+            )
+            if self._local_agent_exec is not None:
+                res = self._local_agent_exec.inspect_dataset_preparation(agent_req)
+            else:
+                base_url, headers = self._agent_headers_for_prep()
+                httpx = importlib.import_module("httpx")
+                with httpx.Client(timeout=30.0) as client:
+                    resp = client.post(
+                        f"{base_url}/prepare/inspect",
+                        json=agent_req.model_dump(mode="json"),
+                        headers=headers,
+                    )
+                    if resp.status_code >= 400:
+                        raise SecurityError(
+                            f"Local Agent rejected preparation inspect ({resp.status_code}): "
+                            f"{redact_sensitive_text(resp.text)}"
+                        )
+                    res = resp.json()
+            return {"dataset_id": dataset_id, "execution_mode": "local_first", **res}
+
+        self._ensure_server_mode_enabled()
+        scoped_ds = validate_scoped_path(
+            str(ds_rec.local_path),
+            approved_roots=[self.settings.upload_dir],
+            must_exist=True,
+            expect_file=None if eff_domain == "vision" else True,
+            field_name="dataset_path",
+        )
+        raw_loaded = load_tabular_file_raw(scoped_ds)
+        adapter = None
+        if model_rec and model_rec.local_path:
+            scoped_mp = validate_scoped_path(
+                str(model_rec.local_path),
+                approved_roots=[self.settings.upload_dir],
+                must_exist=True,
+                expect_file=True,
+                field_name="model_path",
+            )
+            adapter = load_model_for_cli(
+                scoped_mp,
+                trust_model=req.trust_model or model_rec.trust_approved,
+            )
+        cfg = PreparationConfig.model_validate(
+            {
+                **req.preparation_config,
+                "domain": eff_domain,
+                "mode": PreparationMode(req.mode.lower().strip()),
+                **({"target_column": eff_target} if eff_target else {}),
+                **({"time_column": eff_time} if eff_time else {}),
+            }
+        )
+        inspection = DataPreparationEngine().inspect(
+            raw_loaded["data"],
+            target=raw_loaded.get("target"),
+            config=cfg,
+            model=adapter,
+        )
+        return {
+            "dataset_id": dataset_id,
+            "execution_mode": "server",
+            "resolved_path": str(scoped_ds),
+            "inspection": inspection.model_dump(mode="json"),
+        }
+
+    def apply_dataset_preparation(
+        self,
+        dataset_id: str,
+        req: PrepareApplyRequest,
+    ) -> dict[str, Any]:
+        ds_rec = self.repo.get_dataset(dataset_id)
+        if ds_rec is None:
+            raise ValidationError(f"Dataset '{dataset_id}' not found.")
+        model_rec = self.repo.get_model(req.model_id) if req.model_id else None
+        if req.model_id and model_rec is None:
+            raise ValidationError(f"Model '{req.model_id}' not found.")
+        eff_domain = req.domain or ds_rec.domain or "tabular"
+        eff_target = req.target_column or ds_rec.target_column
+        eff_time = req.time_column or ds_rec.timestamp_column
+
+        if ds_rec.execution_mode == WebExecutionMode.LOCAL_FIRST:
+            if not ds_rec.local_path:
+                raise ValidationError("Local-First dataset requires a local_path.")
+            agent_req = AgentPrepareApplyRequest(
+                dataset_path=ds_rec.local_path,
+                model_path=model_rec.local_path if model_rec else None,
+                trust_model=req.trust_model or bool(model_rec and model_rec.trust_approved),
+                domain=eff_domain,
+                target_column=eff_target,
+                time_column=eff_time,
+                mode=req.mode,
+                approved_step_ids=req.approved_step_ids,
+                rejected_step_ids=req.rejected_step_ids,
+                preparation_config=req.preparation_config,
+                export_format=req.export_format,
+            )
+            if self._local_agent_exec is not None:
+                res = self._local_agent_exec.apply_dataset_preparation(agent_req)
+            else:
+                base_url, headers = self._agent_headers_for_prep()
+                httpx = importlib.import_module("httpx")
+                with httpx.Client(timeout=60.0) as client:
+                    resp = client.post(
+                        f"{base_url}/prepare/apply",
+                        json=agent_req.model_dump(mode="json"),
+                        headers=headers,
+                    )
+                    if resp.status_code >= 400:
+                        raise SecurityError(
+                            f"Local Agent rejected preparation apply ({resp.status_code}): "
+                            f"{redact_sensitive_text(resp.text)}"
+                        )
+                    res = resp.json()
+        else:
+            self._ensure_server_mode_enabled()
+            scoped_ds = validate_scoped_path(
+                str(ds_rec.local_path),
+                approved_roots=[self.settings.upload_dir],
+                must_exist=True,
+                expect_file=None if eff_domain == "vision" else True,
+                field_name="dataset_path",
+            )
+            raw_loaded = load_tabular_file_raw(scoped_ds)
+            adapter = None
+            if model_rec and model_rec.local_path:
+                scoped_mp = validate_scoped_path(
+                    str(model_rec.local_path),
+                    approved_roots=[self.settings.upload_dir],
+                    must_exist=True,
+                    expect_file=True,
+                    field_name="model_path",
+                )
+                adapter = load_model_for_cli(
+                    scoped_mp,
+                    trust_model=req.trust_model or model_rec.trust_approved,
+                )
+            prep_dir = self.settings.upload_dir / "prepared"
+            prep_dir.mkdir(parents=True, exist_ok=True)
+            fmt = req.export_format or (
+                "npz" if str(raw_loaded["format"]) in {"npz", "npy"} else "csv"
+            )
+            cfg = PreparationConfig.model_validate(
+                {
+                    **req.preparation_config,
+                    "domain": eff_domain,
+                    "mode": PreparationMode(req.mode.lower().strip()),
+                    "approved_step_ids": req.approved_step_ids,
+                    "rejected_step_ids": req.rejected_step_ids,
+                    "export_dir": str(prep_dir),
+                    "export_format": fmt,
+                    **({"target_column": eff_target} if eff_target else {}),
+                    **({"time_column": eff_time} if eff_time else {}),
+                }
+            )
+            bundle = DataPreparationEngine().prepare(
+                raw_loaded["data"],
+                target=raw_loaded.get("target"),
+                config=cfg,
+                model=adapter,
+                export_stem=f"{scoped_ds.stem}_prepared_{uuid4().hex[:6]}",
+            )
+            exp_ds = bundle.outcome.exported_paths.get("dataset", "")
+            res = {
+                "source_path": str(scoped_ds),
+                "prepared_path": exp_ds,
+                "prepared_filename": Path(exp_ds).name if exp_ds else "",
+                "metadata_path": bundle.outcome.exported_paths.get("metadata", ""),
+                "domain": eff_domain,
+                "dataset_format": fmt,
+                "row_count": bundle.outcome.prepared_summary.row_count,
+                "feature_count": len(bundle.feature_columns),
+                "feature_names": list(bundle.feature_columns),
+                "target_column": bundle.target_column,
+                "outcome": bundle.outcome.model_dump(mode="json"),
+            }
+
+        prepared_dataset_record: RegisteredDatasetRecord | None = None
+        prepared_path = res.get("prepared_path")
+        if req.register_prepared and prepared_path:
+            prepared_rec = RegisteredDatasetRecord(
+                name=req.prepared_name or f"{ds_rec.name} (Prepared)",
+                domain=str(res.get("domain") or ds_rec.domain),
+                dataset_format=str(res.get("dataset_format") or "csv"),
+                local_path=str(prepared_path),
+                execution_mode=ds_rec.execution_mode,
+                size_bytes=0,
+                row_count=res.get("row_count"),
+                feature_count=res.get("feature_count"),
+                feature_names=list(res.get("feature_names") or []),
+                target_column=res.get("target_column") or eff_target,
+                timestamp_column=eff_time,
+                text_column=ds_rec.text_column,
+                validation_status="validated",
+                metadata={
+                    "source_dataset_id": dataset_id,
+                    "prepared_filename": res.get("prepared_filename"),
+                    "mode": res["outcome"].get("config", {}).get("mode", "assisted"),
+                    "random_seed": res["outcome"].get("random_seed", 42),
+                    "original_summary": res["outcome"].get("original_summary"),
+                    "prepared_summary": res["outcome"]["prepared_summary"],
+                    "approved_step_ids": res["outcome"].get("approved_step_ids", []),
+                    "rejected_step_ids": res["outcome"].get("rejected_step_ids", []),
+                    "compatibility_after": res["outcome"].get("compatibility_after"),
+                },
+            )
+            prepared_dataset_record = self.repo.save_dataset(prepared_rec)
+
+        return {
+            "source_dataset_id": dataset_id,
+            "execution_mode": ds_rec.execution_mode.value,
+            "prepared_dataset": (
+                prepared_dataset_record.model_dump(mode="json")
+                if prepared_dataset_record is not None
+                else None
+            ),
+            **res,
+        }
+
+    def download_prepared_dataset(self, filename: str) -> tuple[bytes, str]:
+        if not filename or Path(filename).name != filename or ".." in filename:
+            raise SecurityError("Invalid prepared dataset filename.")
+        if self._local_agent_exec is not None:
+            target = self._local_agent_exec.resolve_prepared_export_file(filename)
+            suffix = target.suffix.lower()
+            media = (
+                "text/csv"
+                if suffix == ".csv"
+                else "application/json"
+                if suffix == ".json"
+                else "application/octet-stream"
+            )
+            return target.read_bytes(), media
+
+        if self.settings.default_execution_mode == WebExecutionMode.LOCAL_FIRST:
+            try:
+                base_url, headers = self._agent_headers_for_prep()
+                httpx = importlib.import_module("httpx")
+                with httpx.Client(timeout=30.0) as client:
+                    resp = client.get(f"{base_url}/prepare/export/{filename}", headers=headers)
+                    if resp.status_code == 200:
+                        return resp.content, resp.headers.get(
+                            "content-type", "application/octet-stream"
+                        )
+            except Exception:
+                pass
+
+        if self.settings.allow_server_execution:
+            prep_dir = self.settings.upload_dir / "prepared"
+            target = validate_scoped_path(
+                prep_dir / filename,
+                approved_roots=[self.settings.upload_dir],
+                must_exist=True,
+                expect_file=True,
+                field_name="filename",
+            )
+            suffix = target.suffix.lower()
+            media = (
+                "text/csv"
+                if suffix == ".csv"
+                else "application/json"
+                if suffix == ".json"
+                else "application/octet-stream"
+            )
+            return target.read_bytes(), media
+        raise ValidationError(f"Prepared file '{filename}' is not accessible.")
+
     # ------------------------------------------------------------------ Audits
     def start_audit(self, req: CreateAuditRequest) -> WebAuditRecord:
         model_rec = self.repo.get_model(req.model_id)
@@ -670,6 +977,8 @@ class WebPlatformService:
                 include_advisor=req.include_advisor,
                 include_health=req.include_health,
                 adversarial_epsilon=req.adversarial_epsilon,
+                auto_prepare=req.auto_prepare,
+                preparation_config=req.preparation_config,
             )
             if self._local_agent_exec is not None:
                 audit_rec = audit_rec.model_copy(
@@ -729,6 +1038,40 @@ class WebPlatformService:
         )
         return audit_rec
 
+    def _attach_dataset_prep_provenance(
+        self,
+        dataset_id: str | None,
+        payload: dict[str, Any] | None,
+    ) -> dict[str, Any] | None:
+        if payload is None or not isinstance(payload, dict) or not dataset_id:
+            return payload
+        existing_dp = payload.get("data_preparation")
+        if isinstance(existing_dp, dict) and existing_dp.get("available"):
+            return payload
+        ds_rec = self.repo.get_dataset(dataset_id)
+        if ds_rec is None or not isinstance(ds_rec.metadata, dict):
+            return payload
+        meta = ds_rec.metadata
+        if not meta.get("source_dataset_id") and not meta.get("prepared_summary"):
+            return payload
+        enriched = dict(payload)
+        enriched["data_preparation"] = {
+            "available": True,
+            "random_seed": meta.get("random_seed", 42),
+            "original_summary": meta.get("original_summary"),
+            "prepared_summary": meta.get("prepared_summary"),
+            "approved_step_ids": meta.get("approved_step_ids", []),
+            "rejected_step_ids": meta.get("rejected_step_ids", []),
+            "compatibility_after": meta.get("compatibility_after"),
+            "config": {
+                "mode": meta.get("mode", "assisted"),
+                "random_seed": meta.get("random_seed", 42),
+            },
+            "operations": [],
+            "warnings": [],
+        }
+        return enriched
+
     def _sync_inproc_agent_audit(self, audit_id: str, agent_exec: LocalAgentExecutor) -> None:
         while True:
             st = agent_exec.get_job_status(audit_id)
@@ -742,6 +1085,10 @@ class WebPlatformService:
                 JobLifecycleStatus.CANCELLED,
             }:
                 res = agent_exec.get_job_result(audit_id)
+                report_payload = self._attach_dataset_prep_provenance(
+                    rec.dataset_id,
+                    res.structured_report if res else None,
+                )
                 self.repo.save_audit(
                     rec.model_copy(
                         update={
@@ -750,7 +1097,7 @@ class WebPlatformService:
                             "current_stage": st.current_stage,
                             "health_score": res.health_score if res else None,
                             "summary": res.summary if res else {},
-                            "report_payload": res.structured_report if res else None,
+                            "report_payload": report_payload,
                             "report_dir": res.report_dir if res else None,
                             "error_message": st.error_message,
                             "started_at": st.started_at,
@@ -759,9 +1106,7 @@ class WebPlatformService:
                     )
                 )
                 return
-            if rec is not None and (
-                rec.status != st.status or rec.progress_pct != st.progress_pct
-            ):
+            if rec is not None and (rec.status != st.status or rec.progress_pct != st.progress_pct):
                 self.repo.save_audit(
                     rec.model_copy(
                         update={
@@ -798,6 +1143,10 @@ class WebPlatformService:
                     )
                     res_data = res_resp.json() if res_resp.status_code < 400 else {}
                     if rec is not None:
+                        report_payload = self._attach_dataset_prep_provenance(
+                            rec.dataset_id,
+                            res_data.get("structured_report"),
+                        )
                         self.repo.save_audit(
                             rec.model_copy(
                                 update={
@@ -806,7 +1155,7 @@ class WebPlatformService:
                                     "current_stage": str(st_data.get("current_stage", "done")),
                                     "health_score": res_data.get("health_score"),
                                     "summary": res_data.get("summary") or {},
-                                    "report_payload": res_data.get("structured_report"),
+                                    "report_payload": report_payload,
                                     "report_dir": res_data.get("report_dir"),
                                     "error_message": st_data.get("error_message"),
                                     "completed_at": datetime.now(timezone.utc),
@@ -953,6 +1302,10 @@ class WebPlatformService:
 
             structured = ReportBuilder().build_audit_report(report)
             structured_dict = payload_to_dict(structured)
+            structured_dict = (
+                self._attach_dataset_prep_provenance(ds_rec.dataset_id, structured_dict)
+                or structured_dict
+            )
             out_dir = self.settings.report_dir.expanduser().resolve() / audit_id
             out_dir.mkdir(parents=True, exist_ok=True)
             export_report(
@@ -1009,7 +1362,8 @@ class WebPlatformService:
                     )
                 )
         except (MetrivaError, Exception) as exc:
-            safe_err = redact_sensitive_text(str(exc))
+            detail = ErrorRecoveryTranslator.translate(exc)
+            safe_err = redact_sensitive_text(detail.what_happened)
             _LOGGER.error("Server audit failed: %s", safe_err)
             cur = self.repo.get_audit(audit_id)
             if cur is not None:
@@ -1018,7 +1372,7 @@ class WebPlatformService:
                         update={
                             "status": JobLifecycleStatus.FAILED,
                             "current_stage": "failed",
-                            "error_message": safe_err,
+                            "error_message": f"{safe_err} ({detail.recommended_action})",
                             "completed_at": datetime.now(timezone.utc),
                         }
                     )

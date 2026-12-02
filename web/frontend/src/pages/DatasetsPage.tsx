@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { AlertTriangle, CheckCircle2, Image, Trash2, UploadCloud } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Image, Sparkles, Trash2, UploadCloud } from "lucide-react";
 import { FileDropzone, formatBytes } from "../components/FileDropzone";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
@@ -13,6 +13,7 @@ interface Props {
   serverEnabled: boolean;
   onRefresh: () => void;
   onOpenSettings: () => void;
+  onPrepareDataset?: (datasetId: string) => void;
   demoMode: boolean;
 }
 
@@ -23,6 +24,7 @@ export const DatasetsPage: React.FC<Props> = ({
   serverEnabled,
   onRefresh,
   onOpenSettings,
+  onPrepareDataset,
   demoMode,
 }) => {
   const [inputMethod, setInputMethod] = useState<"upload" | "manual">("upload");
@@ -428,7 +430,17 @@ export const DatasetsPage: React.FC<Props> = ({
                     <StatusBadge value={d.validation_status} />
                     <StatusBadge value={d.execution_mode} />
                   </td>
-                  <td className="px-4 py-3 text-right">
+                  <td className="px-4 py-3 text-right space-x-3">
+                    {onPrepareDataset && (
+                      <button
+                        type="button"
+                        onClick={() => onPrepareDataset(d.dataset_id)}
+                        className="inline-flex items-center gap-1 text-xs font-medium text-sky-600 hover:underline"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Prepare Data
+                      </button>
+                    )}
                     <button
                       type="button"
                       disabled={demoMode}

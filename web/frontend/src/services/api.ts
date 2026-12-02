@@ -6,6 +6,8 @@ import type {
   ComparisonRecord,
   DashboardOverview,
   ExecutionMode,
+  PrepareApplyResponse,
+  PrepareInspectResponse,
   RegisteredDataset,
   RegisteredModel,
   SettingsPayload,
@@ -39,6 +41,27 @@ export const EXECUTABLE_MODEL_EXTENSIONS = new Set([
 ]);
 
 export const DATASET_EXTENSIONS = [".csv", ".json", ".parquet", ".npz", ".npy"] as const;
+
+const LOOPBACK_AGENT_HOSTS = new Set(["127.0.0.1", "localhost", "::1", "[::1]"]);
+
+export function resolveLocalAgentUrl(baseUrl: string, endpointPath: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(baseUrl);
+  } catch {
+    throw new Error("Invalid Local Agent URL returned by session.");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(`Unsupported Local Agent protocol '${parsed.protocol}'.`);
+  }
+  if (!LOOPBACK_AGENT_HOSTS.has(parsed.hostname.toLowerCase())) {
+    throw new Error(
+      `Refusing direct Local Agent upload to non-loopback host '${parsed.hostname}'.`,
+    );
+  }
+  const cleanPath = endpointPath.startsWith("/") ? endpointPath : `/${endpointPath}`;
+  return `${parsed.origin}${cleanPath}`;
+}
 
 export function isExecutableModelExtension(filename: string): boolean {
   const lower = filename.toLowerCase();
@@ -152,7 +175,7 @@ export const api = {
     form.append("file", file);
     form.append("overwrite", String(Boolean(options.overwrite)));
     return uploadDirectToAgent<AgentUploadModelResponse>(
-      `${session.base_url.replace(/\/+$/, "")}/upload/model`,
+      resolveLocalAgentUrl(session.base_url, "/upload/model"),
       session.access_token,
       form,
       options.onProgress,
@@ -207,7 +230,7 @@ export const api = {
     if (options.textColumn) form.append("text_column", options.textColumn);
     form.append("overwrite", String(Boolean(options.overwrite)));
     return uploadDirectToAgent<AgentUploadDatasetResponse>(
-      `${session.base_url.replace(/\/+$/, "")}/upload/dataset`,
+      resolveLocalAgentUrl(session.base_url, "/upload/dataset"),
       session.access_token,
       form,
       options.onProgress,
@@ -231,6 +254,48 @@ export const api = {
   },
   deleteDataset: (datasetId: string) =>
     requestJson<{ deleted: boolean }>(`/datasets/${datasetId}`, { method: "DELETE" }),
+
+  inspectDatasetPreparation: (
+    datasetId: string,
+    payload: {
+      model_id?: string | null;
+      trust_model?: boolean;
+      domain?: string;
+      target_column?: string;
+      time_column?: string;
+      mode?: string;
+      preparation_config?: Record<string, unknown>;
+    },
+  ) =>
+    requestJson<PrepareInspectResponse>(`/datasets/${datasetId}/prepare/inspect`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  applyDatasetPreparation: (
+    datasetId: string,
+    payload: {
+      model_id?: string | null;
+      trust_model?: boolean;
+      domain?: string;
+      target_column?: string;
+      time_column?: string;
+      mode?: string;
+      approved_step_ids?: string[];
+      rejected_step_ids?: string[];
+      preparation_config?: Record<string, unknown>;
+      export_format?: string;
+      register_prepared?: boolean;
+      prepared_name?: string;
+    },
+  ) =>
+    requestJson<PrepareApplyResponse>(`/datasets/${datasetId}/prepare/apply`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+
+  preparedDatasetDownloadUrl: (filename: string) =>
+    `${API_BASE}/datasets/prepared/${encodeURIComponent(filename)}/download`,
 
   startAudit: (payload: Record<string, unknown>) =>
     requestJson<WebAuditRecord>("/audits", {

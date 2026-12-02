@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { PlayCircle, ShieldCheck } from "lucide-react";
+import { PlayCircle, ShieldCheck, Sparkles } from "lucide-react";
 import { InfoTooltip } from "../components/InfoTooltip";
 import { StatusBadge } from "../components/StatusBadge";
 import { api } from "../services/api";
 import type {
   AgentStatus,
   ExecutionMode,
+  ModelCompatibilityReport,
   RegisteredDataset,
   RegisteredModel,
   WebAuditRecord,
@@ -14,6 +15,7 @@ import type {
 interface Props {
   models: RegisteredModel[];
   datasets: RegisteredDataset[];
+  initialDatasetId?: string | null;
   agentStatus: AgentStatus | null;
   serverEnabled: boolean;
   onAuditStarted: (audit: WebAuditRecord) => void;
@@ -24,6 +26,7 @@ interface Props {
 export const NewAuditPage: React.FC<Props> = ({
   models,
   datasets,
+  initialDatasetId,
   agentStatus,
   serverEnabled,
   onAuditStarted,
@@ -31,7 +34,10 @@ export const NewAuditPage: React.FC<Props> = ({
   demoMode,
 }) => {
   const [modelId, setModelId] = useState(models[0]?.model_id ?? "");
-  const [datasetId, setDatasetId] = useState(datasets[0]?.dataset_id ?? "");
+  const [datasetId, setDatasetId] = useState(initialDatasetId ?? datasets[0]?.dataset_id ?? "");
+  const [autoPrepare, setAutoPrepare] = useState(false);
+  const [compatPreview, setCompatPreview] = useState<ModelCompatibilityReport | null>(null);
+  const [checkingCompat, setCheckingCompat] = useState(false);
   const [driftDatasetId, setDriftDatasetId] = useState("");
   const [executionMode, setExecutionMode] = useState<ExecutionMode>("local_first");
   const [domain, setDomain] = useState("tabular");
@@ -61,11 +67,34 @@ export const NewAuditPage: React.FC<Props> = ({
   }, [modelId, models]);
 
   useEffect(() => {
-    if (!datasetId && datasets.length > 0) setDatasetId(datasets[0].dataset_id);
-  }, [datasetId, datasets]);
+    if (initialDatasetId) {
+      setDatasetId(initialDatasetId);
+    } else if (!datasetId && datasets.length > 0) {
+      setDatasetId(datasets[0].dataset_id);
+    }
+  }, [initialDatasetId, datasetId, datasets]);
 
   const selectedModel = models.find((m) => m.model_id === modelId);
   const selectedDataset = datasets.find((d) => d.dataset_id === datasetId);
+
+  const handleCheckCompatibility = async () => {
+    if (!datasetId || demoMode) return;
+    setCheckingCompat(true);
+    setError(null);
+    try {
+      const res = await api.inspectDatasetPreparation(datasetId, {
+        model_id: modelId || null,
+        trust_model: trustModel,
+        domain,
+        target_column: targetColumn || selectedDataset?.target_column || undefined,
+      });
+      setCompatPreview(res.inspection.compatibility);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setCheckingCompat(false);
+    }
+  };
 
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,6 +122,7 @@ export const NewAuditPage: React.FC<Props> = ({
         include_deployment: includeDeployment,
         include_advisor: includeAdvisor,
         include_health: includeHealth,
+        auto_prepare: autoPrepare,
         adversarial_epsilon: epsilon,
       });
       setActiveJob(rec);
@@ -434,6 +464,56 @@ export const NewAuditPage: React.FC<Props> = ({
             />
             I verify and trust pickle/joblib/torch/keras artifact execution for this model
           </label>
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label className="flex items-center gap-2 text-xs text-slate-700 dark:text-slate-200">
+              <input
+                type="checkbox"
+                checked={autoPrepare}
+                onChange={(e) => setAutoPrepare(e.target.checked)}
+              />
+              Run safe pre-audit Data Preparation (preserves original file; blocks incompatible schemas)
+            </label>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                disabled={!datasetId || checkingCompat || demoMode}
+                onClick={handleCheckCompatibility}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-sky-600" />
+                {checkingCompat ? "Checking..." : "Check Model Compatibility"}
+              </button>
+              <button
+                type="button"
+                onClick={() => onNavigate("prepare")}
+                className="text-xs font-medium text-sky-600 hover:underline"
+              >
+                Open Prepare Data
+              </button>
+            </div>
+          </div>
+          {compatPreview && (
+            <div
+              className={`rounded-lg border p-3 text-xs ${
+                compatPreview.status === "compatible"
+                  ? "border-emerald-200 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950/30 dark:text-emerald-200"
+                  : compatPreview.status === "requires_preprocessing"
+                    ? "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/30 dark:text-amber-200"
+                    : "border-rose-200 bg-rose-50 text-rose-900 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-200"
+              }`}
+            >
+              <div className="font-semibold">
+                Compatibility: {compatPreview.status.toUpperCase()} — {compatPreview.summary}
+              </div>
+              {compatPreview.blocking_reasons.length > 0 && (
+                <ul className="mt-1 list-disc pl-4">
+                  {compatPreview.blocking_reasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Step 7: Start Audit */}

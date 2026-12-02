@@ -118,6 +118,8 @@ class AgentAuditSubmitRequest(MetrivaDomainModel):
     include_advisor: bool = True
     include_health: bool = True
     adversarial_epsilon: float = Field(default=0.05, gt=0.0, le=1.0)
+    auto_prepare: bool = False
+    preparation_config: dict[str, Any] | None = None
 
 
 class AgentCompareSubmitRequest(MetrivaDomainModel):
@@ -197,6 +199,36 @@ class AgentUploadDatasetResponse(MetrivaDomainModel):
     overwritten: bool = False
 
 
+class AgentPrepareInspectRequest(MetrivaDomainModel):
+    """Local dataset profiling, compatibility analysis, and preparation plan request."""
+
+    dataset_path: str
+    model_path: str | None = None
+    trust_model: bool = False
+    domain: str = "tabular"
+    target_column: str | None = None
+    time_column: str | None = None
+    mode: str = "assisted"
+    preparation_config: dict[str, Any] = Field(default_factory=dict)
+
+
+class AgentPrepareApplyRequest(MetrivaDomainModel):
+    """Local non-mutating preparation execution request returning saved copy metadata."""
+
+    dataset_path: str
+    model_path: str | None = None
+    trust_model: bool = False
+    domain: str = "tabular"
+    target_column: str | None = None
+    time_column: str | None = None
+    mode: str = "assisted"
+    approved_step_ids: list[str] = Field(default_factory=list)
+    rejected_step_ids: list[str] = Field(default_factory=list)
+    preparation_config: dict[str, Any] = Field(default_factory=dict)
+    export_format: str | None = None
+    export_stem: str | None = None
+
+
 __all__ = [
     "AgentAuditSubmitRequest",
     "AgentCompareSubmitRequest",
@@ -209,6 +241,8 @@ __all__ = [
     "AgentJobStatusResponse",
     "AgentPairRequest",
     "AgentPairResponse",
+    "AgentPrepareApplyRequest",
+    "AgentPrepareInspectRequest",
     "AgentUploadDatasetResponse",
     "AgentUploadModelResponse",
     "AgentVersionResponse",

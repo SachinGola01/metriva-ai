@@ -127,6 +127,7 @@ class StructuredAuditReport(MetrivaDomainModel):
     explainability: dict[str, Any] = Field(default_factory=dict)
     advisor: dict[str, Any] = Field(default_factory=dict)
     deployment: dict[str, Any] = Field(default_factory=dict)
+    data_preparation: dict[str, Any] = Field(default_factory=dict)
     universal: dict[str, Any] = Field(default_factory=dict)
     limitations: dict[str, Any] = Field(default_factory=dict)
     visualizations: list[ChartSpec] = Field(default_factory=list)

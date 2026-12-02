@@ -59,6 +59,26 @@ def is_pandas_series(obj: Any) -> bool:
     return cls.__name__ == "Series" and cls.__module__.startswith("pandas")
 
 
+def _looks_like_free_text(values: list[str]) -> bool:
+    """Distinguish multi-word unstructured text from discrete categorical labels."""
+    if len(values) < 3:
+        return False
+    stripped = [v.strip() for v in values if v.strip()]
+    if len(stripped) < 3:
+        return False
+    word_counts = [len(v.split()) for v in stripped]
+    lengths = [len(v) for v in stripped]
+    avg_words = sum(word_counts) / len(stripped)
+    avg_len = sum(lengths) / len(stripped)
+    space_ratio = sum(1 for v in stripped if " " in v) / len(stripped)
+    unique_ratio = len(set(stripped)) / len(stripped)
+    if len(stripped) >= 20 and unique_ratio < 0.4 and avg_len < 48:
+        return False
+    return (avg_words >= 3.5 and avg_len >= 20.0 and space_ratio >= 0.7) or (
+        avg_len >= 48.0 and space_ratio >= 0.5
+    )
+
+
 def _infer_dtype_from_array(arr: npt.NDArray[Any], raw_dtype_str: str) -> ColumnDType:
     lowered = raw_dtype_str.lower()
     if "datetime" in lowered or np.issubdtype(arr.dtype, np.datetime64):
@@ -68,25 +88,27 @@ def _infer_dtype_from_array(arr: npt.NDArray[Any], raw_dtype_str: str) -> Column
     if np.issubdtype(arr.dtype, np.number):
         return ColumnDType.NUMERICAL
     if arr.dtype == object:
-        non_null = [
-            v
-            for v in arr
-            if v is not None and not (isinstance(v, float) and np.isnan(v))
-        ]
+        non_null = [v for v in arr if v is not None and not (isinstance(v, float) and np.isnan(v))]
         if not non_null:
             return ColumnDType.OTHER
         if all(isinstance(v, bool) for v in non_null):
             return ColumnDType.BOOLEAN
         if all(
-            isinstance(v, (int, float, np.number)) and not isinstance(v, bool)
-            for v in non_null
+            isinstance(v, (int, float, np.number)) and not isinstance(v, bool) for v in non_null
         ):
             return ColumnDType.NUMERICAL
         if all(isinstance(v, (datetime, date, np.datetime64)) for v in non_null):
             return ColumnDType.DATETIME
         if all(isinstance(v, str) for v in non_null):
+            if _looks_like_free_text(non_null):
+                return ColumnDType.TEXT
             return ColumnDType.CATEGORICAL
-    if "category" in lowered or "string" in lowered or "str" in lowered:
+    if "category" in lowered:
+        return ColumnDType.CATEGORICAL
+    if "string" in lowered or "str" in lowered:
+        non_null_str = [str(v) for v in arr if v is not None]
+        if non_null_str and _looks_like_free_text(non_null_str):
+            return ColumnDType.TEXT
         return ColumnDType.CATEGORICAL
     return ColumnDType.CATEGORICAL
 
@@ -153,9 +175,12 @@ def _extract_pandas_column(
     elif "datetime" in raw_dtype:
         arr = series.to_numpy()
         inferred = ColumnDType.DATETIME
-    elif "category" in raw_dtype or "string" in raw_dtype:
+    elif "category" in raw_dtype:
         arr = series.to_numpy(dtype=object, na_value=None)
         inferred = ColumnDType.CATEGORICAL
+    elif "string" in raw_dtype:
+        arr = series.to_numpy(dtype=object, na_value=None)
+        inferred = _infer_dtype_from_array(arr, raw_dtype)
     else:
         arr = series.to_numpy()
         inferred = _infer_dtype_from_array(arr, raw_dtype)

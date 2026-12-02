@@ -437,6 +437,50 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
               </div>
             )}
           </div>
+
+          {report.data_preparation?.available && (
+            <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-base font-semibold">
+                  Data Preparation &amp; Compatibility Provenance
+                </h3>
+                <span className="text-xs text-slate-500">
+                  Mode: {String(report.data_preparation.config?.mode ?? "assisted")} · Seed:{" "}
+                  {report.data_preparation.random_seed ?? 42}
+                </span>
+              </div>
+              <div className="mt-3 grid grid-cols-1 gap-3 text-xs sm:grid-cols-4">
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+                  <div className="text-slate-500">Rows (Before -&gt; After)</div>
+                  <div className="mt-1 font-semibold">
+                    {report.data_preparation.original_summary?.row_count ?? "?"} -&gt;{" "}
+                    {report.data_preparation.prepared_summary?.row_count ?? "?"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+                  <div className="text-slate-500">Missing Cells</div>
+                  <div className="mt-1 font-semibold">
+                    {report.data_preparation.original_summary?.missing_cell_count ?? 0} -&gt;{" "}
+                    {report.data_preparation.prepared_summary?.missing_cell_count ?? 0}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+                  <div className="text-slate-500">Data Health Score</div>
+                  <div className="mt-1 font-semibold">
+                    {report.data_preparation.original_summary?.data_quality_score?.toFixed(1) ?? "N/A"}{" "}
+                    -&gt;{" "}
+                    {report.data_preparation.prepared_summary?.data_quality_score?.toFixed(1) ?? "N/A"}
+                  </div>
+                </div>
+                <div className="rounded-lg bg-slate-50 p-3 dark:bg-slate-800/50">
+                  <div className="text-slate-500">Approved Steps</div>
+                  <div className="mt-1 font-semibold">
+                    {(report.data_preparation.approved_step_ids ?? []).length} applied
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

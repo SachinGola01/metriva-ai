@@ -17,7 +17,12 @@ from metriva.core.exceptions import (
     ValidationError,
 )
 from metriva.local_agent import LocalAgentExecutor
-from metriva.security import validate_host_header, validate_origin_header, validate_sec_fetch_site
+from metriva.security import (
+    expand_loopback_origins,
+    validate_host_header,
+    validate_origin_header,
+    validate_sec_fetch_site,
+)
 from metriva.storage import MetadataRepository
 from web.backend.app.config import BackendSettings
 from web.backend.app.schemas import (
@@ -29,6 +34,8 @@ from web.backend.app.schemas import (
     PaginatedAuditsResponse,
     PaginatedDatasetsResponse,
     PaginatedModelsResponse,
+    PrepareApplyRequest,
+    PrepareInspectRequest,
     RegisterAgentRequest,
 )
 from web.backend.app.services import WebPlatformService
@@ -85,14 +92,22 @@ def create_backend_app(
     app.state.service = svc
 
     allowed_hosts = list(dict.fromkeys([*cfg.allowed_hosts, cfg.host]))
+    allowed_origins = expand_loopback_origins(cfg.allowed_origins)
 
     async def origin_guard(request: Any, call_next: Any) -> Any:
         try:
-            validate_host_header(request.headers.get("host"), allowed_hosts=allowed_hosts)
+            host = request.headers.get("host")
+            validate_host_header(host, allowed_hosts=allowed_hosts)
             origin = request.headers.get("origin")
             if origin is not None:
-                validate_origin_header(origin, allowed_origins=cfg.allowed_origins)
-            validate_sec_fetch_site(request.headers.get("sec-fetch-site"), request.method)
+                validate_origin_header(origin, allowed_origins=allowed_origins)
+            validate_sec_fetch_site(
+                request.headers.get("sec-fetch-site"),
+                request.method,
+                origin_header=origin,
+                allowed_origins=allowed_origins,
+                host_header=host,
+            )
         except SecurityError as exc:
             return JSONResponse(status_code=403, content=exc.to_dict())
         return await call_next(request)
@@ -100,7 +115,7 @@ def create_backend_app(
     app.add_middleware(BaseHTTPMiddleware, dispatch=origin_guard)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cfg.allowed_origins,
+        allow_origins=allowed_origins,
         allow_credentials=False,
         allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Authorization", "Content-Type"],
@@ -224,6 +239,23 @@ def create_backend_app(
         if not deleted:
             return JSONResponse(status_code=404, content={"detail": "Dataset not found."})
         return {"deleted": True, "dataset_id": dataset_id}
+
+    def prepare_inspect_dataset(dataset_id: str, body: PrepareInspectRequest) -> Any:
+        return svc.inspect_dataset_preparation(dataset_id, body)
+
+    def prepare_apply_dataset(dataset_id: str, body: PrepareApplyRequest) -> Any:
+        return svc.apply_dataset_preparation(dataset_id, body)
+
+    def download_prepared_dataset(filename: str) -> Any:
+        content, media_type = svc.download_prepared_dataset(filename)
+        return Response(
+            content=content,
+            media_type=media_type,
+            headers={
+                "X-Content-Type-Options": "nosniff",
+                "Content-Disposition": f'attachment; filename="{Path(filename).name}"',
+            },
+        )
 
     def create_audit(body: CreateAuditRequest) -> Any:
         return svc.start_audit(body).model_dump(mode="json")
@@ -357,6 +389,21 @@ def create_backend_app(
     router.add_api_route("/datasets/upload", upload_dataset, methods=["POST"], status_code=201)
     router.add_api_route("/datasets/{dataset_id}", get_dataset, methods=["GET"])
     router.add_api_route("/datasets/{dataset_id}", delete_dataset, methods=["DELETE"])
+    router.add_api_route(
+        "/datasets/{dataset_id}/prepare/inspect",
+        prepare_inspect_dataset,
+        methods=["POST"],
+    )
+    router.add_api_route(
+        "/datasets/{dataset_id}/prepare/apply",
+        prepare_apply_dataset,
+        methods=["POST"],
+    )
+    router.add_api_route(
+        "/datasets/prepared/{filename}/download",
+        download_prepared_dataset,
+        methods=["GET"],
+    )
 
     router.add_api_route("/audits", create_audit, methods=["POST"], status_code=202)
     router.add_api_route("/audits", list_audits, methods=["GET"])
@@ -364,9 +411,7 @@ def create_backend_app(
     router.add_api_route("/audits/{audit_id}/status", get_audit_status, methods=["GET"])
     router.add_api_route("/audits/{audit_id}/cancel", cancel_audit, methods=["POST"])
     router.add_api_route("/audits/{audit_id}/report", get_audit_report, methods=["GET"])
-    router.add_api_route(
-        "/audits/{audit_id}/report/{fmt}", export_audit_report, methods=["GET"]
-    )
+    router.add_api_route("/audits/{audit_id}/report/{fmt}", export_audit_report, methods=["GET"])
 
     router.add_api_route("/comparisons", create_comparison, methods=["POST"], status_code=201)
     router.add_api_route("/comparisons", list_comparisons, methods=["GET"])
@@ -374,9 +419,7 @@ def create_backend_app(
 
     router.add_api_route("/agent/status", get_agent_status, methods=["GET"])
     router.add_api_route("/agent/session", get_agent_session, methods=["GET"])
-    router.add_api_route(
-        "/agent/register", post_agent_register, methods=["POST"], status_code=201
-    )
+    router.add_api_route("/agent/register", post_agent_register, methods=["POST"], status_code=201)
     router.add_api_route("/agent/heartbeat", post_agent_heartbeat, methods=["POST"])
 
     app.include_router(router)

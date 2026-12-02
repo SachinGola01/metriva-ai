@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "../App";
 import { DEMO_AUDITS, DEMO_COMPARISONS, DEMO_DASHBOARD, DEMO_DATASETS, DEMO_MODELS } from "../data/demoData";
+import { resolveLocalAgentUrl } from "../services/api";
 
 function mockApiResponses(overrides: Record<string, unknown> = {}) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -18,6 +19,108 @@ function mockApiResponses(overrides: Record<string, unknown> = {}) {
     }
     if (url.endsWith("/datasets?limit=100")) {
       return jsonResp({ items: overrides.datasets ?? DEMO_DATASETS, total: 1 });
+    }
+    if (url.includes("/prepare/inspect")) {
+      return jsonResp({
+        dataset_id: "demo-dataset-001",
+        execution_mode: "local_first",
+        resolved_path: "E:/MetrivaAi/metriva-ai/data/customer_churn_eval.csv",
+        inspection: {
+          domain: "tabular",
+          mode: "assisted",
+          original_summary: {
+            row_count: 100,
+            column_count: 4,
+            columns: ["f0", "f1", "f2", "target"],
+            dtypes: { f0: "numerical", f1: "numerical", f2: "numerical", target: "numerical" },
+            missing_cell_count: 3,
+            missing_pct: 0.01,
+            duplicate_row_count: 1,
+            infinite_value_count: 1,
+            invalid_numeric_count: 1,
+            data_quality_score: 72.5,
+          },
+          compatibility: {
+            status: "incompatible",
+            ready_for_audit: false,
+            model_framework: "scikit_learn",
+            model_class: "Pipeline",
+            is_pipeline: true,
+            has_internal_preprocessing: true,
+            has_internal_scaler: true,
+            has_internal_encoder: false,
+            has_internal_imputer: false,
+            expected_feature_count: 4,
+            actual_feature_count: 3,
+            expected_feature_names: ["f0", "f1", "f2", "f3"],
+            actual_feature_names: ["f0", "f1", "f2"],
+            missing_required_features: ["f3"],
+            unexpected_extra_features: [],
+            order_mismatch: false,
+            blocking_reasons: ["Model expects 4 features, dataset provides 3."],
+            data_quality_issues: [
+              {
+                issue_id: "missing_values_detected",
+                category: "data_quality",
+                severity: "high",
+                title: "Missing values present in dataset",
+                explanation: "Found 3 missing cell(s).",
+                recommended_action: "Apply median imputation.",
+                repairable_by_data_prep: true,
+                requires_user_approval: false,
+                affected_columns: ["f0"],
+                evidence: {},
+              },
+            ],
+            model_compatibility_issues: [
+              {
+                issue_id: "missing_required_features",
+                category: "model_compatibility",
+                severity: "critical",
+                title: "Missing required model features",
+                explanation: "Missing feature f3.",
+                recommended_action: "Provide f3.",
+                repairable_by_data_prep: false,
+                requires_user_approval: false,
+                affected_columns: ["f3"],
+                evidence: {},
+              },
+            ],
+            model_limitations: [],
+            summary: "Model expects 4 features, dataset provides 3.",
+          },
+          plan: {
+            mode: "assisted",
+            domain: "tabular",
+            detected_target_column: "target",
+            detected_time_column: null,
+            steps: [
+              {
+                step_id: "impute_numeric_missing",
+                operation: "impute_numeric_missing",
+                title: "Impute missing numeric values (median)",
+                description: "Fit on train split.",
+                reason: "Prevent NaN failure.",
+                safety: "safe",
+                category: "data_quality",
+                target_columns: ["f0"],
+                parameters: {},
+                default_enabled_in_assisted: true,
+                requires_approval: false,
+                blocked_in_eval_split: false,
+                side_effect_warning: null,
+              },
+            ],
+            safe_step_ids: ["impute_numeric_missing"],
+            approval_required_step_ids: [],
+            blocked_step_ids: [],
+            warnings: [],
+            leakage_guards: [],
+          },
+          detected_issues: [],
+          data_quality: {},
+        },
+      });
     }
     if (url.includes("/api/v1/audits?")) {
       return jsonResp({ items: overrides.audits ?? DEMO_AUDITS, total: 1 });
@@ -322,5 +425,36 @@ describe("MetrivaAI Web Frontend", () => {
     expect(sidebar.className).toContain("md:w-[260px]");
     fireEvent.click(screen.getByRole("button", { name: /Collapse sidebar/i }));
     expect(sidebar.className).toContain("md:w-20");
+
+    // Loopback URL enforcement preserves both 127.0.0.1 and localhost while blocking external hosts
+    expect(resolveLocalAgentUrl("http://127.0.0.1:8765/", "/upload/model")).toBe(
+      "http://127.0.0.1:8765/upload/model",
+    );
+    expect(resolveLocalAgentUrl("http://localhost:8765", "/upload/model")).toBe(
+      "http://localhost:8765/upload/model",
+    );
+    expect(() => resolveLocalAgentUrl("https://evil.example.com:8765", "/upload/model")).toThrow(
+      /non-loopback host/i,
+    );
+  });
+
+  it("renders Prepare Data workbench, A/B/C compatibility separation, and step gating", async () => {
+    mockApiResponses();
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Total Audits")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: /^Prepare Data$/i }));
+    expect(
+      screen.getByText(/Intelligent Data Preparation & Model Compatibility Workbench/i),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Inspect Dataset & Compatibility/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Model Compatibility Verdict: INCOMPATIBLE/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText("A. Data Quality Problems")).toBeInTheDocument();
+    expect(screen.getByText("B. Model Compatibility Problems")).toBeInTheDocument();
+    expect(screen.getByText("C. Model Limitations")).toBeInTheDocument();
+    expect(screen.getByText(/Impute missing numeric values/i)).toBeInTheDocument();
   });
 });

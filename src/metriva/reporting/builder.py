@@ -160,11 +160,7 @@ def _extract_meta_scalars(report: Any, bundle: AuditBundle) -> dict[str, Any]:
         "audit_timestamp": audit_ts,
         "framework": framework,
         "task_type": task_type,
-        "domain": (
-            bundle.universal.domain.value
-            if bundle.universal is not None
-            else "tabular"
-        ),
+        "domain": (bundle.universal.domain.value if bundle.universal is not None else "tabular"),
         "model_name": bundle.model_name or "Unnamed Model",
     }
 
@@ -381,13 +377,46 @@ def _build_data_quality_section(dq: DataQualityResult | None) -> dict[str, Any]:
     }
 
 
+def _build_data_preparation_section(
+    prep_outcome: Any | None,
+    compat_report: Any | None,
+) -> dict[str, Any]:
+    if prep_outcome is None and compat_report is None:
+        return {
+            "available": False,
+            "reason": "No data preparation or pre-check record was attached to this audit.",
+        }
+    if prep_outcome is not None and isinstance(prep_outcome, dict):
+        return {"available": True, **prep_outcome}
+    if prep_outcome is not None:
+        dumped = prep_outcome.model_dump(mode="json")
+        if compat_report is not None and not dumped.get("compatibility_after"):
+            dumped["compatibility_after"] = (
+                compat_report
+                if isinstance(compat_report, dict)
+                else compat_report.model_dump(mode="json")
+            )
+        return {"available": True, **dumped}
+    assert compat_report is not None
+    compat_dump = (
+        compat_report if isinstance(compat_report, dict) else compat_report.model_dump(mode="json")
+    )
+    return {
+        "available": True,
+        "compatibility_after": compat_dump,
+        "approved_step_ids": [],
+        "rejected_step_ids": [],
+        "operations": [],
+        "warnings": [],
+    }
+
+
 def _build_generalization_section(gen: GeneralizationResult | None) -> dict[str, Any]:
     if gen is None:
         return {
             "available": False,
             "reason": (
-                "GeneralizationResult was not supplied "
-                "(requires training and validation splits)."
+                "GeneralizationResult was not supplied (requires training and validation splits)."
             ),
         }
     gap_info = gen.generalization_gap
@@ -717,9 +746,7 @@ def _build_deployment_section(
             "diagnosis_rationale": dep_res.diagnosis_rationale,
             "batch_size": bs.sample_count if bs is not None else 0,
             "dataset_sample_count": (
-                dep_res.throughput.batch_sample_count
-                or dep_res.throughput.single_sample_count
-                or 0
+                dep_res.throughput.batch_sample_count or dep_res.throughput.single_sample_count or 0
             ),
             "single_sample_latency": ss.model_dump(mode="json") if ss else None,
             "batch_latency": bs.model_dump(mode="json") if bs else None,
@@ -730,21 +757,15 @@ def _build_deployment_section(
             "concurrency": dep_res.concurrency.model_dump(mode="json"),
             "artifact": dep_res.artifact.model_dump(mode="json"),
             "compatibility": dep_res.environment.model_dump(mode="json"),
-            "constraint_results": [
-                c.model_dump(mode="json") for c in dep_res.constraint_results
-            ],
+            "constraint_results": [c.model_dump(mode="json") for c in dep_res.constraint_results],
             "soft_preference_results": [
                 c.model_dump(mode="json") for c in dep_res.soft_preference_results
             ],
             "dimension_scores": {
                 k: v.model_dump(mode="json") for k, v in dep_res.dimension_scores.items()
             },
-            "bottleneck_findings": [
-                b.model_dump(mode="json") for b in dep_res.bottleneck_findings
-            ],
-            "recommendations": [
-                r.model_dump(mode="json") for r in dep_res.recommendations
-            ],
+            "bottleneck_findings": [b.model_dump(mode="json") for b in dep_res.bottleneck_findings],
+            "recommendations": [r.model_dump(mode="json") for r in dep_res.recommendations],
             "resources": {
                 "process_rss_mb": res.memory.peak_rss_mb or res.memory.rss_after_mb,
                 "rss_delta_mb": res.memory.rss_delta_mb,
@@ -1427,9 +1448,7 @@ def _build_audit_charts(
                         "values": [float(e["samples_per_sec"]) for e in sweep_entries],
                     }
                 ],
-                legend=[
-                    f"Optimal batch size: {sweep_blk.get('optimal_throughput_batch_size')}"
-                ],
+                legend=[f"Optimal batch size: {sweep_blk.get('optimal_throughput_batch_size')}"],
                 explanation="Measured inference throughput scaling across tested batch sizes.",
             )
         )
@@ -1601,6 +1620,16 @@ class ReportBuilder:
         )
         pre_adv: AdvisorResult | None = advisor or getattr(payload, "advisor", None)
         pre_health: ModelHealthResult | None = health or getattr(payload, "health", None)
+        pre_prep: Any = (
+            payload.get("preparation_outcome")
+            if isinstance(payload, dict)
+            else getattr(payload, "preparation_outcome", None)
+        )
+        pre_compat: Any = (
+            payload.get("compatibility_report")
+            if isinstance(payload, dict)
+            else getattr(payload, "compatibility_report", None)
+        )
 
         if isinstance(payload, DeploymentAssessmentResult) and pre_dep is None:
             pre_dep = payload
@@ -1769,6 +1798,7 @@ class ReportBuilder:
         xai_sec = _build_explainability_section(bundle.explainability)
         adv_sec = _build_advisor_section(resolved_advisor)
         dep_sec = _build_deployment_section(bundle, deployment_assessment=pre_dep)
+        prep_sec = _build_data_preparation_section(pre_prep, pre_compat)
         lim_sec = _build_limitations_section(
             bundle,
             resolved_advisor,
@@ -1821,13 +1851,12 @@ class ReportBuilder:
             explainability=xai_sec,
             advisor=adv_sec,
             deployment=dep_sec,
+            data_preparation=prep_sec,
             universal=(
                 pre_univ.model_dump(mode="json")
                 if pre_univ is not None
                 else (
-                    bundle.universal.model_dump(mode="json")
-                    if bundle.universal is not None
-                    else {}
+                    bundle.universal.model_dump(mode="json") if bundle.universal is not None else {}
                 )
             ),
             limitations=lim_sec,
@@ -1953,6 +1982,10 @@ class ReportBuilder:
                 "warnings": [str(w) for w in raw_warnings],
             },
             deployment={"available": False, "reason": "ModelBenchmarkResult not included."},
+            data_preparation=_build_data_preparation_section(
+                raw.get("data_preparation") or raw.get("preparation_outcome"),
+                raw.get("compatibility_report"),
+            ),
             limitations={
                 "missing_inputs": {
                     "partial_payload": "Source JSON contains partial report fields."
