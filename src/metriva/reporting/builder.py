@@ -200,12 +200,37 @@ def _build_health_section(health: ModelHealthResult) -> dict[str, Any]:
     }
 
 
-def _build_performance_section(ev: EvaluationResult | None) -> dict[str, Any]:
+def _build_performance_section(
+    ev: EvaluationResult | None,
+    execution_metadata: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    meta = execution_metadata if isinstance(execution_metadata, dict) else {}
+    inf_diag = meta.get("inference_diagnostics")
+    if not isinstance(inf_diag, dict):
+        inf_diag = None
+    audit_mode = str(meta.get("audit_mode") or ("labelled" if ev is not None else "unlabelled"))
+    target_col = meta.get("target_column")
+
     if ev is None:
+        unavail_map = (
+            dict(inf_diag.get("unavailable_supervised_metrics") or {})
+            if isinstance(inf_diag, dict)
+            else {}
+        )
         return {
             "available": False,
-            "reason": "EvaluationResult was not supplied in the audit payload.",
+            "audit_mode": audit_mode,
+            "target_column": target_col,
+            "reason": (
+                "Unlabelled audit mode: accuracy, precision, recall, F1, ROC-AUC, and "
+                "confusion matrix require ground-truth target labels."
+                if isinstance(inf_diag, dict) and inf_diag.get("available")
+                else "EvaluationResult was not supplied in the audit payload."
+            ),
             "metrics": {},
+            "undefined_metrics": unavail_map,
+            "unavailable_metrics": unavail_map,
+            "inference_diagnostics": inf_diag,
         }
 
     is_regression = ev.task_type == TaskType.REGRESSION
@@ -251,14 +276,18 @@ def _build_performance_section(ev: EvaluationResult | None) -> dict[str, Any]:
 
     return {
         "available": True,
+        "audit_mode": audit_mode,
+        "target_column": target_col,
         "task_type": ev.task_type.value,
         "sample_count": ev.sample_count,
         "excluded_sample_count": ev.excluded_sample_count,
         "metrics": ordered_metrics,
         "undefined_metrics": dict(ev.undefined_metrics),
+        "unavailable_metrics": dict(ev.undefined_metrics),
         "class_labels": list(ev.class_labels),
         "confusion_matrix": cm_block,
         "probability_summary": prob_block,
+        "inference_diagnostics": inf_diag,
         "warnings": list(ev.warnings),
     }
 
@@ -313,11 +342,39 @@ def _build_data_quality_section(dq: DataQualityResult | None) -> dict[str, Any]:
         if col.total_missing_count > 0
     ]
 
+    feature_distributions = [
+        {
+            "name": col.name,
+            "inferred_dtype": col.inferred_dtype.value,
+            "missing_count": col.missing_count,
+            "missing_pct": col.missing_pct,
+            "unique_count": col.unique_count,
+            "infinite_value_count": col.infinite_value_count,
+            "invalid_numeric_count": col.invalid_numeric_count,
+            "numeric_stats": (
+                col.numeric_stats.model_dump(mode="json")
+                if col.numeric_stats is not None
+                else None
+            ),
+            "top_categories": (
+                dict(col.categorical_distribution.top_values)
+                if col.categorical_distribution is not None
+                else None
+            ),
+        }
+        for col in dq.profile.columns[:25]
+    ]
+
     return {
         "available": True,
         "overall_score": dq.score.overall_score,
         "row_count": dq.profile.row_count,
         "column_count": dq.profile.column_count,
+        "invalid_values": {
+            "infinite_value_count": dq.profile.infinite_value_count,
+            "invalid_numeric_count": dq.profile.invalid_numeric_count,
+        },
+        "feature_distributions": feature_distributions,
         "score_components": {
             k: {
                 "available": comp.available,
@@ -733,6 +790,25 @@ def _build_deployment_section(
         ss = dep_res.latency.single_sample
         bs = dep_res.latency.batch
         res = dep_res.resources
+        mean_lat = ss.mean_ms if ss is not None else (bs.mean_ms if bs is not None else None)
+        p95_lat = (
+            ss.p95_ms
+            if ss is not None and ss.p95_ms is not None
+            else (bs.p95_ms if bs is not None else None)
+        )
+        p99_lat = (
+            bs.p99_ms
+            if bs is not None and bs.p99_ms is not None
+            else (ss.p99_ms if ss is not None else None)
+        )
+        mem_val = res.memory.peak_rss_mb or res.memory.rss_after_mb
+        if mem_val is None and res.memory.tracemalloc_peak_kb is not None:
+            mem_val = round(float(res.memory.tracemalloc_peak_kb) / 1024.0, 3)
+        throughput_val = (
+            dep_res.throughput.batch_samples_per_sec
+            if dep_res.throughput.batch_samples_per_sec is not None
+            else dep_res.throughput.single_samples_per_sec
+        )
         return {
             "available": True,
             "source": "phase_13_deployment_assessment",
@@ -744,6 +820,12 @@ def _build_deployment_section(
             "evaluated_dimension_count": dep_res.evaluated_dimension_count,
             "total_dimension_count": dep_res.total_dimension_count,
             "diagnosis_rationale": dep_res.diagnosis_rationale,
+            "mean_latency_ms": mean_lat,
+            "p95_latency_ms": p95_lat,
+            "p99_latency_ms": p99_lat,
+            "throughput_samples_per_sec": throughput_val,
+            "memory_mb": mem_val,
+            "artifact_size_mb": dep_res.artifact.size_mb,
             "batch_size": bs.sample_count if bs is not None else 0,
             "dataset_sample_count": (
                 dep_res.throughput.batch_sample_count or dep_res.throughput.single_sample_count or 0
@@ -795,10 +877,36 @@ def _build_deployment_section(
     ss = bench.single_sample_latency
     bs = bench.batch_latency
     bench_res = bench.resources
+    mean_lat = ss.mean_ms if ss is not None else (bs.mean_ms if bs is not None else None)
+    p95_lat = (
+        ss.p95_ms
+        if ss is not None and ss.p95_ms is not None
+        else (bs.p95_ms if bs is not None else None)
+    )
+    p99_lat = bs.p99_ms if bs is not None and bs.p99_ms is not None else (ss.p99_ms if ss else None)
+    mem_val = bench_res.process_rss_mb
+    if mem_val is None and bench_res.tracemalloc_peak_kb is not None:
+        mem_val = round(float(bench_res.tracemalloc_peak_kb) / 1024.0, 3)
+    throughput_val = (
+        bench.batch_throughput_samples_per_sec
+        if bench.batch_throughput_samples_per_sec is not None
+        else bench.single_throughput_samples_per_sec
+    )
     return {
         "available": True,
         "model_name": bench.model_name,
         "framework": bench.framework,
+        "readiness_status": "inconclusive",
+        "readiness_score": None,
+        "diagnosis_rationale": (
+            "Benchmark latencies measured; full constraint readiness checks were not enabled."
+        ),
+        "mean_latency_ms": mean_lat,
+        "p95_latency_ms": p95_lat,
+        "p99_latency_ms": p99_lat,
+        "throughput_samples_per_sec": throughput_val,
+        "memory_mb": mem_val,
+        "artifact_size_mb": bench_res.artifact_size_mb,
         "batch_size": bench.batch_size,
         "dataset_sample_count": bench.dataset_sample_count,
         "single_sample_latency": ss.model_dump(mode="json") if ss else None,
@@ -1520,6 +1628,219 @@ def _build_audit_charts(
             )
         )
 
+    # 15. Metrics Comparison (actual evaluated metrics)
+    eval_metrics = perf.get("metrics") if perf.get("available") else None
+    if isinstance(eval_metrics, dict) and eval_metrics:
+        finite_items = [
+            (str(k), float(v))
+            for k, v in eval_metrics.items()
+            if _is_finite_number(v)
+        ][:12]
+        if finite_items:
+            all_unit = all(0.0 <= val <= 1.0 for _, val in finite_items)
+            charts.append(
+                ChartSpec(
+                    chart_id="metrics_comparison",
+                    chart_type="bar",
+                    title="Metrics Comparison",
+                    section_id="performance",
+                    x_label="Metric",
+                    y_label="Score" if not all_unit else "Score (0-1)",
+                    min_value=0.0 if all_unit else None,
+                    max_value=1.0 if all_unit else None,
+                    labels=[k for k, _ in finite_items],
+                    series=[{"name": "Evaluated Score", "values": [v for _, v in finite_items]}],
+                    legend=["Measured evaluation metrics"],
+                    explanation=(
+                        "Side-by-side comparison of computed supervised evaluation metrics."
+                    ),
+                )
+            )
+        else:
+            charts.append(
+                _unavail_chart(
+                    chart_id="metrics_comparison",
+                    chart_type="bar",
+                    title="Metrics Comparison",
+                    section_id="performance",
+                    reason="No finite evaluation metrics available.",
+                )
+            )
+    else:
+        charts.append(
+            _unavail_chart(
+                chart_id="metrics_comparison",
+                chart_type="bar",
+                title="Metrics Comparison",
+                section_id="performance",
+                reason=(
+                    "Unavailable in unlabelled audit mode: requires ground-truth target labels."
+                    if perf.get("audit_mode") == "unlabelled"
+                    else "Evaluation metrics unavailable."
+                ),
+            )
+        )
+
+    # 16. Prediction Distribution (Mode A & Mode B)
+    inf_diag = perf.get("inference_diagnostics")
+    pred_dist = inf_diag.get("prediction_distribution") if isinstance(inf_diag, dict) else None
+    if (
+        isinstance(pred_dist, dict)
+        and pred_dist.get("kind") == "discrete"
+        and pred_dist.get("counts")
+    ):
+        cnts = list(pred_dist["counts"])[:20]
+        sample_cnt = inf_diag.get("sample_count", 0) if isinstance(inf_diag, dict) else 0
+        charts.append(
+            ChartSpec(
+                chart_id="prediction_distribution",
+                chart_type="bar",
+                title="Prediction Class Distribution",
+                section_id="performance",
+                x_label="Predicted Class",
+                y_label="Sample Count",
+                min_value=0.0,
+                labels=[str(c["label"]) for c in cnts],
+                series=[
+                    {
+                        "name": "Predicted Count",
+                        "values": [float(c["count"]) for c in cnts],
+                    }
+                ],
+                legend=["Predicted class frequency"],
+                explanation=f"Distribution of predicted classes across {sample_cnt} samples.",
+                metadata={
+                    "kind": "discrete",
+                    "proportions": [float(c["proportion"]) for c in cnts],
+                },
+            )
+        )
+    elif (
+        isinstance(pred_dist, dict)
+        and pred_dist.get("kind") == "continuous"
+        and pred_dist.get("bins")
+    ):
+        bins = list(pred_dist["bins"])
+        sample_cnt = inf_diag.get("sample_count", 0) if isinstance(inf_diag, dict) else 0
+        charts.append(
+            ChartSpec(
+                chart_id="prediction_distribution",
+                chart_type="bar",
+                title="Prediction Value Distribution",
+                section_id="performance",
+                x_label="Predicted Value Range",
+                y_label="Sample Count",
+                min_value=0.0,
+                labels=[str(b["range"]) for b in bins],
+                series=[{"name": "Predicted Count", "values": [float(b["count"]) for b in bins]}],
+                legend=["Binned model output distribution"],
+                explanation=f"Histogram of numeric model predictions across {sample_cnt} samples.",
+                metadata={"kind": "continuous", "summary": pred_dist.get("summary") or {}},
+            )
+        )
+    else:
+        charts.append(
+            _unavail_chart(
+                chart_id="prediction_distribution",
+                chart_type="bar",
+                title="Prediction Distribution",
+                section_id="performance",
+                reason="Model prediction distribution was not recorded for this audit.",
+            )
+        )
+
+    # 17. Confidence Distribution (Mode A & Mode B when predict_proba is available)
+    conf_dist = inf_diag.get("confidence_distribution") if isinstance(inf_diag, dict) else None
+    if isinstance(conf_dist, dict) and conf_dist.get("available") and conf_dist.get("bins"):
+        cbins = list(conf_dist["bins"])
+        charts.append(
+            ChartSpec(
+                chart_id="confidence_distribution",
+                chart_type="bar",
+                title="Prediction Confidence Distribution",
+                section_id="performance",
+                x_label="Max Probability Bin",
+                y_label="Sample Count",
+                min_value=0.0,
+                labels=[str(b["range"]) for b in cbins],
+                series=[{"name": "Samples", "values": [float(b["count"]) for b in cbins]}],
+                legend=["Maximum predicted class probability"],
+                explanation=(
+                    f"Mean confidence: {float(conf_dist.get('mean_confidence') or 0.0) * 100:.1f}% "
+                    f"(median: {float(conf_dist.get('median_confidence') or 0.0) * 100:.1f}%)."
+                ),
+                metadata={
+                    "mean_confidence": conf_dist.get("mean_confidence"),
+                    "median_confidence": conf_dist.get("median_confidence"),
+                    "low_confidence_share": conf_dist.get("low_confidence_share"),
+                },
+            )
+        )
+    else:
+        charts.append(
+            _unavail_chart(
+                chart_id="confidence_distribution",
+                chart_type="bar",
+                title="Prediction Confidence Distribution",
+                section_id="performance",
+                reason=(
+                    str(conf_dist.get("reason"))
+                    if isinstance(conf_dist, dict) and conf_dist.get("reason")
+                    else "Confidence distribution unavailable (requires probability estimates)."
+                ),
+            )
+        )
+
+    # 18. Data Quality Overview (Missing, Duplicates, Outliers, Invalid, Data Health)
+    if dq.get("available"):
+        miss_pct = float((dq.get("missing_values") or {}).get("overall_missing_pct") or 0.0) * 100.0
+        dup_pct = float((dq.get("duplicates") or {}).get("duplicate_row_pct") or 0.0) * 100.0
+        out_pct = float((dq.get("outliers") or {}).get("overall_outlier_pct") or 0.0) * 100.0
+        inv_blk = dq.get("invalid_values") or {}
+        tot_rows = max(1, int(dq.get("row_count") or 1))
+        tot_cols = max(1, int(dq.get("column_count") or 1))
+        inv_cnt = int(inv_blk.get("infinite_value_count") or 0) + int(
+            inv_blk.get("invalid_numeric_count") or 0
+        )
+        inv_pct = min(100.0, (inv_cnt / (tot_rows * tot_cols)) * 100.0)
+        charts.append(
+            ChartSpec(
+                chart_id="data_quality_overview",
+                chart_type="bar",
+                title="Data Quality Anomaly Rates (%)",
+                section_id="data_quality",
+                x_label="Quality Indicator",
+                y_label="Share (%)",
+                min_value=0.0,
+                max_value=100.0,
+                labels=["Missing Cells %", "Duplicate Rows %", "Outlier Rate %", "Invalid / Inf %"],
+                series=[
+                    {
+                        "name": "Observed Rate (%)",
+                        "values": [
+                            round(miss_pct, 2),
+                            round(dup_pct, 2),
+                            round(out_pct, 2),
+                            round(inv_pct, 2),
+                        ],
+                    }
+                ],
+                legend=["Measured dataset anomaly rates (lower is cleaner)"],
+                explanation=f"Overall Data Health Score: {dq.get('overall_score')}/100.",
+                metadata={"data_health_score": dq.get("overall_score")},
+            )
+        )
+    else:
+        charts.append(
+            _unavail_chart(
+                chart_id="data_quality_overview",
+                chart_type="bar",
+                title="Data Quality Anomaly Rates (%)",
+                section_id="data_quality",
+                reason="DataQualityResult was not supplied.",
+            )
+        )
+
     return charts
 
 
@@ -1789,8 +2110,16 @@ class ReportBuilder:
             key_risks=risks,
         )
 
+        exec_meta = (
+            payload.get("execution_metadata")
+            if isinstance(payload, dict)
+            else getattr(payload, "execution_metadata", None)
+        )
         health_sec = _build_health_section(resolved_health)
-        perf_sec = _build_performance_section(bundle.evaluation)
+        perf_sec = _build_performance_section(
+            bundle.evaluation,
+            execution_metadata=exec_meta if isinstance(exec_meta, dict) else None,
+        )
         dq_sec = _build_data_quality_section(bundle.data_quality)
         gen_sec = _build_generalization_section(bundle.generalization)
         rob_sec = _build_robustness_section(bundle.robustness, bundle.perturbation)

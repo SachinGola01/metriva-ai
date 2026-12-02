@@ -142,8 +142,10 @@ function mockApiResponses(overrides: Record<string, unknown> = {}) {
         agent: DEMO_DASHBOARD.agent_status,
       });
     }
-    if (url.endsWith("/api/v1/audits/demo-audit-001")) {
-      return jsonResp(DEMO_AUDITS[0]);
+    if (url.includes("/api/v1/audits/") && !url.endsWith("/cancel") && !url.includes("/export/")) {
+      const list = (overrides.audits as typeof DEMO_AUDITS | undefined) ?? DEMO_AUDITS;
+      const found = list.find((a) => url.endsWith(`/api/v1/audits/${a.audit_id}`));
+      if (found) return jsonResp(found);
     }
     if (url.endsWith("/api/v1/models")) {
       return jsonResp(DEMO_MODELS[0], 201);
@@ -395,7 +397,8 @@ describe("MetrivaAI Web Frontend", () => {
     // New Audit displays beginner module guidance
     fireEvent.click(screen.getByRole("button", { name: /^New Audit$/i }));
     expect(screen.getByText(/5\. Choose Audit Modules/i)).toBeInTheDocument();
-    expect(screen.getByText(/Data Quality/i)).toBeInTheDocument();
+    expect(screen.getByText("Data Quality")).toBeInTheDocument();
+    expect(screen.getByText(/4\. Target Column \(Optional\)/i)).toBeInTheDocument();
   });
 
   it("enforces fixed desktop sidebar, tablet compact rail toggle, and mobile collapsible drawer", async () => {
@@ -456,5 +459,113 @@ describe("MetrivaAI Web Frontend", () => {
     expect(screen.getByText("B. Model Compatibility Problems")).toBeInTheDocument();
     expect(screen.getByText("C. Model Limitations")).toBeInTheDocument();
     expect(screen.getByText(/Impute missing numeric values/i)).toBeInTheDocument();
+  });
+
+  it("renders official MetrivaAI branding, optional target workflow, and Mode B unlabelled audit dashboard without fake metrics", async () => {
+    const unlabelledDataset = {
+      ...DEMO_DATASETS[0],
+      dataset_id: "unlabelled-ds-1",
+      name: "production_unlabelled.csv",
+      target_column: null,
+      feature_names: ["tenure", "monthly_charges", "support_calls", "contract_months"],
+      metadata: {
+        available_columns: ["tenure", "monthly_charges", "support_calls", "contract_months", "churn_label"],
+        suggested_target_column: "churn_label",
+        suggested_target_reason: "Column name matches common target pattern and holds discrete values.",
+      },
+    };
+    const baseReport = DEMO_AUDITS[0].report_payload!;
+    const unlabelledAudit = {
+      ...DEMO_AUDITS[0],
+      audit_id: "audit-unlabelled-001",
+      dataset_id: "unlabelled-ds-1",
+      dataset_name: "production_unlabelled.csv",
+      health_score: 84.2,
+      report_payload: {
+        ...baseReport,
+        executive_summary: {
+          ...baseReport.executive_summary,
+          audit_id: "audit-unlabelled-001",
+          overall_health_score: 84.2,
+          deployment_readiness: "READY (84.2/100)",
+        },
+        performance: {
+          available: false,
+          audit_mode: "unlabelled",
+          reason:
+            "Ground-truth target column was not supplied; supervised evaluation metrics are unavailable.",
+          unavailable_metrics: ["accuracy", "precision", "recall", "f1", "roc_auc", "confusion_matrix"],
+          inference_diagnostics: baseReport.performance.inference_diagnostics,
+        },
+        deployment: {
+          available: true,
+          readiness_status: "ready",
+          readiness_score: 88.5,
+          mean_latency_ms: 4.25,
+          p95_latency_ms: 8.9,
+          p99_latency_ms: 11.4,
+          throughput_samples_per_sec: 235.3,
+          memory_mb: 12.4,
+          artifact_size_mb: 0.18,
+          diagnosis_rationale: "Inference meets latency budget on local CPU.",
+        },
+        visualizations: (baseReport.visualizations ?? []).filter(
+          (v) => v.chart_id !== "metrics_comparison" && v.chart_id !== "confusion_matrix",
+        ),
+      },
+    };
+
+    const fetchSpy = mockApiResponses({
+      datasets: [unlabelledDataset],
+      audits: [unlabelledAudit],
+    });
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Total Audits")).toBeInTheDocument());
+
+    // Official logo rendered in dark navy sidebar with crisp object-contain scaling
+    const sidebar = screen.getByLabelText("Sidebar Navigation");
+    expect(sidebar.className).toContain("metriva-sidebar-bg");
+    const logos = document.querySelectorAll('img[src="/metriva-logo.png"]');
+    expect(logos.length).toBeGreaterThanOrEqual(2);
+    logos.forEach((img) => {
+      expect(img.className).toContain("object-contain");
+    });
+
+    // Datasets page makes Target Column explicitly optional and displays conservative suggestion badge
+    fireEvent.click(screen.getByRole("button", { name: /^Datasets$/i }));
+    expect(screen.getByText(/Target Column \(Optional\)/i)).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/Leave blank if unlabelled/i)).toBeInTheDocument();
+    expect(screen.getByText(/suggested: churn_label/i)).toBeInTheDocument();
+
+    // New Audit supports optional Mode B without target blocking
+    fireEvent.click(screen.getByRole("button", { name: /^New Audit$/i }));
+    expect(screen.getByText("Auto Detect")).toBeInTheDocument();
+    expect(screen.getByText("Unlabelled Audit")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Unlabelled Audit" }));
+    expect(screen.getByText(/Mode B — Unlabelled Model Audit/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Start Audit$/i })).not.toBeDisabled();
+
+    // Navigate to History -> Inspect Mode B Unlabelled Audit Results
+    fireEvent.click(screen.getByRole("button", { name: /^Audit History$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /^Inspect$/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/Mode B — Unlabelled Model Audit/i)).toBeInTheDocument();
+    });
+
+    // Dynamic KPI cards omit supervised accuracy/precision/F1 when unlabelled, keep measured latency & data health
+    expect(screen.getByText("Overall Health Score")).toBeInTheDocument();
+    expect(screen.getByText("Inference Time")).toBeInTheDocument();
+    expect(screen.getByText("Data Health Score")).toBeInTheDocument();
+    expect(screen.getByText("Supervised Evaluation Metrics Unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("Evaluated on 1200 labelled samples")).not.toBeInTheDocument();
+    expect(screen.getByText(/4\.25 ms/i)).toBeInTheDocument();
+
+    // Key insights, recommendations, and bottom deployment banner render cleanly
+    expect(screen.getByText("Prediction Distribution")).toBeInTheDocument();
+    expect(screen.getByText("Confidence Distribution")).toBeInTheDocument();
+    expect(screen.getByText("Key Insights")).toBeInTheDocument();
+    expect(screen.getByText("Improvement Recommendations")).toBeInTheDocument();
+    expect(screen.getByText(/Deployment Status: READY/i)).toBeInTheDocument();
+    expect(fetchSpy).toHaveBeenCalled();
   });
 });

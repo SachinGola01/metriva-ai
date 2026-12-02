@@ -79,6 +79,9 @@ export interface AgentUploadDatasetResponse {
   row_count: number | null;
   feature_count: number | null;
   feature_names: string[];
+  available_columns?: string[];
+  suggested_target_column?: string | null;
+  suggested_target_reason?: string | null;
   timestamp_column: string | null;
   preview_rows: Array<Record<string, unknown>>;
   warnings: string[];
@@ -107,32 +110,101 @@ export interface WebAuditRecord {
 }
 
 export interface HealthDimensionData {
+  dimension?: string;
   available: boolean;
   score: number | null;
   status?: string;
   configured_weight?: number;
   effective_weight?: number;
+  weighted_contribution?: number | null;
+  evidence?: string[];
   unavailable_reason?: string | null;
   explanation?: string;
 }
 
 export interface RecommendationItem {
+  recommendation_id?: string;
   rule_id?: string;
   title: string;
+  description?: string;
   priority: string;
+  severity?: string;
   category?: string;
+  why_recommended?: string;
+  supporting_evidence?: string[];
   suggested_action?: string;
   expected_benefit?: string;
+}
+
+export interface AdvisorIssueItem {
+  issue_id?: string;
+  category?: string;
+  title: string;
+  severity: string;
+  description?: string;
+  evidence_strength?: string;
+  observed_evidence?: Array<{ summary?: string }>;
+  possible_explanations?: string[];
+}
+
+export interface ChartSeriesItem {
+  name: string;
+  values?: Array<number | null>;
+  x?: Array<number | string>;
+  y?: Array<number | null>;
+  statuses?: string[];
+  dashed?: boolean;
 }
 
 export interface ChartSpec {
   chart_id: string;
   chart_type: string;
   title: string;
+  subtitle?: string | null;
   section_id: string;
   status: string;
   unavailable_reason?: string | null;
+  x_label?: string | null;
+  y_label?: string | null;
+  labels?: string[];
+  series?: ChartSeriesItem[];
+  matrix?: number[][];
+  matrix_labels?: string[];
+  value?: number | null;
+  min_value?: number | null;
+  max_value?: number | null;
+  thresholds?: Record<string, number>;
+  legend?: string[];
+  explanation?: string;
+  metadata?: Record<string, unknown>;
   data?: Record<string, unknown>;
+}
+
+export interface InferenceDiagnostics {
+  available: boolean;
+  audit_mode?: "labelled" | "unlabelled";
+  reason?: string;
+  sample_count?: number;
+  prediction_distribution?: {
+    kind: "discrete" | "continuous";
+    predicted_class_count?: number;
+    majority_class?: unknown;
+    minority_class?: unknown;
+    counts?: Array<{ label: unknown; count: number; proportion: number }>;
+    bins?: Array<{ range: string; count: number; proportion: number }>;
+    summary?: Record<string, number>;
+  };
+  confidence_distribution?: {
+    available: boolean;
+    reason?: string;
+    mean_confidence?: number;
+    median_confidence?: number;
+    min_confidence?: number;
+    max_confidence?: number;
+    low_confidence_share?: number;
+    bins?: Array<{ range: string; count: number; proportion: number }>;
+  };
+  unavailable_supervised_metrics?: Record<string, string>;
 }
 
 export interface StructuredAuditReport {
@@ -144,6 +216,7 @@ export interface StructuredAuditReport {
   executive_summary: {
     model_name: string;
     audit_id: string;
+    audit_timestamp?: string | null;
     task_type: string;
     domain?: string;
     framework: string;
@@ -158,16 +231,33 @@ export interface StructuredAuditReport {
     recommendation_count: number;
     deployment_readiness: string;
     plain_language_summary: string;
+    key_highlights?: string[];
+    key_risks?: string[];
   };
   health: {
+    available?: boolean;
+    overall_score?: number | null;
+    status?: string;
+    evaluated_dimension_count?: number;
+    total_dimension_count?: number;
+    score_coverage?: number;
     dimensions?: Record<string, HealthDimensionData>;
+    missing_dimensions?: Record<string, string>;
+    explanation?: string;
+    methodology?: string;
+    warnings?: string[];
   };
   performance: {
     available: boolean;
+    audit_mode?: "labelled" | "unlabelled";
+    target_column?: string | null;
     reason?: string;
     task_type?: string;
     sample_count?: number;
     metrics?: Record<string, number>;
+    undefined_metrics?: Record<string, string>;
+    unavailable_metrics?: Record<string, string>;
+    inference_diagnostics?: InferenceDiagnostics | null;
     confusion_matrix?: {
       labels: Array<string | number>;
       matrix: number[][];
@@ -179,6 +269,32 @@ export interface StructuredAuditReport {
     overall_score?: number | null;
     row_count?: number;
     column_count?: number;
+    missing_values?: {
+      overall_missing_pct?: number;
+      total_missing_cells?: number;
+      rows_with_missing_count?: number;
+    };
+    duplicates?: {
+      duplicate_row_count?: number;
+      duplicate_row_pct?: number;
+    };
+    outliers?: {
+      total_outlier_count?: number;
+      overall_outlier_pct?: number;
+    };
+    invalid_values?: {
+      infinite_value_count?: number;
+      invalid_numeric_count?: number;
+    };
+    feature_distributions?: Array<{
+      name: string;
+      inferred_dtype: string;
+      missing_count: number;
+      unique_count: number;
+      numeric_stats?: Record<string, number | null> | null;
+      top_categories?: Record<string, number> | null;
+    }>;
+    leakage?: { finding_count?: number; findings?: Array<Record<string, unknown>> };
     leakage_findings?: Array<Record<string, unknown>>;
   };
   generalization: {
@@ -192,37 +308,62 @@ export interface StructuredAuditReport {
   robustness: {
     available: boolean;
     reason?: string;
+    robustness_score?: number | null;
     overall_score?: number | null;
     prediction_stability_score?: number | null;
+    mean_label_flip_rate?: number | null;
     scenarios?: Array<Record<string, unknown>>;
   };
   drift: {
     available: boolean;
     reason?: string;
+    drift_severity_score?: number | null;
     drifted_feature_count?: number;
     tested_feature_count?: number;
+    prediction_drift?: Record<string, unknown>;
     prediction_drifted?: boolean;
   };
   explainability: {
     available: boolean;
     reason?: string;
     primary_method?: string;
+    primary_origin?: string;
+    global_importances?: Array<{ feature: string; importance: number; method?: string }>;
     feature_importances?: Array<{ feature: string; importance: number }>;
   };
   advisor: {
     recommendations?: RecommendationItem[];
-    issues?: Array<{ title: string; severity: string; description?: string }>;
+    issues?: AdvisorIssueItem[];
   };
   deployment: {
     available: boolean;
     reason?: string;
     readiness_status?: string;
     readiness_score?: number | null;
+    diagnosis_rationale?: string;
     mean_latency_ms?: number | null;
     p95_latency_ms?: number | null;
+    p99_latency_ms?: number | null;
     throughput_samples_per_sec?: number | null;
+    batch_throughput_samples_per_sec?: number | null;
+    memory_mb?: number | null;
+    artifact_size_mb?: number | null;
+    single_sample_latency?: { mean_ms?: number | null; p95_ms?: number | null; p99_ms?: number | null } | null;
+    batch_latency?: { mean_ms?: number | null; p95_ms?: number | null; p99_ms?: number | null } | null;
+    resources?: {
+      process_rss_mb?: number | null;
+      tracemalloc_peak_kb?: number | null;
+      artifact_size_mb?: number | null;
+      memory_measurement_method?: string;
+    } | null;
+    bottleneck_findings?: Array<{ title?: string; severity?: string; description?: string }>;
+    dimension_scores?: Record<string, HealthDimensionData>;
   };
   universal?: Record<string, unknown>;
+  limitations?: {
+    missing_inputs?: Record<string, string>;
+    warnings?: string[];
+  };
   data_preparation?: {
     available: boolean;
     reason?: string;

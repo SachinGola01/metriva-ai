@@ -43,6 +43,7 @@ export const NewAuditPage: React.FC<Props> = ({
   const [domain, setDomain] = useState("tabular");
   const [taskType, setTaskType] = useState("");
   const [targetColumn, setTargetColumn] = useState("");
+  const [auditMode, setAuditMode] = useState<"auto" | "labelled" | "unlabelled">("auto");
   const [primaryMetric, setPrimaryMetric] = useState("");
   const [trustModel, setTrustModel] = useState(false);
 
@@ -53,7 +54,7 @@ export const NewAuditPage: React.FC<Props> = ({
   const [includeDrift, setIncludeDrift] = useState(true);
   const [includeExplainability, setIncludeExplainability] = useState(true);
   const [includeAdversarial, setIncludeAdversarial] = useState(false);
-  const [includeDeployment, setIncludeDeployment] = useState(false);
+  const [includeDeployment, setIncludeDeployment] = useState(true);
   const [includeAdvisor, setIncludeAdvisor] = useState(true);
   const [includeHealth, setIncludeHealth] = useState(true);
   const [epsilon, setEpsilon] = useState(0.05);
@@ -77,6 +78,38 @@ export const NewAuditPage: React.FC<Props> = ({
   const selectedModel = models.find((m) => m.model_id === modelId);
   const selectedDataset = datasets.find((d) => d.dataset_id === datasetId);
 
+  const availableColumns: string[] = Array.isArray(selectedDataset?.metadata?.available_columns)
+    ? (selectedDataset?.metadata?.available_columns as string[])
+    : Array.from(
+        new Set([
+          ...(selectedDataset?.feature_names ?? []),
+          ...(selectedDataset?.target_column ? [selectedDataset.target_column] : []),
+        ]),
+      );
+  const suggestedTargetCol =
+    typeof selectedDataset?.metadata?.suggested_target_column === "string"
+      ? selectedDataset.metadata.suggested_target_column
+      : null;
+  const suggestedTargetReason =
+    typeof selectedDataset?.metadata?.suggested_target_reason === "string"
+      ? selectedDataset.metadata.suggested_target_reason
+      : null;
+
+  const effectiveTarget =
+    auditMode === "unlabelled"
+      ? ""
+      : targetColumn.trim() || selectedDataset?.target_column || "";
+  const resolvedPreviewMode: "labelled" | "unlabelled" =
+    auditMode === "unlabelled"
+      ? "unlabelled"
+      : auditMode === "labelled" || Boolean(effectiveTarget)
+        ? "labelled"
+        : "unlabelled";
+
+  useEffect(() => {
+    setTargetColumn(selectedDataset?.target_column ?? "");
+  }, [datasetId, selectedDataset?.target_column]);
+
   const handleCheckCompatibility = async () => {
     if (!datasetId || demoMode) return;
     setCheckingCompat(true);
@@ -86,7 +119,7 @@ export const NewAuditPage: React.FC<Props> = ({
         model_id: modelId || null,
         trust_model: trustModel,
         domain,
-        target_column: targetColumn || selectedDataset?.target_column || undefined,
+        target_column: effectiveTarget || undefined,
       });
       setCompatPreview(res.inspection.compatibility);
     } catch (err) {
@@ -99,6 +132,10 @@ export const NewAuditPage: React.FC<Props> = ({
   const handleStart = async (e: React.FormEvent) => {
     e.preventDefault();
     if (demoMode) return;
+    if (auditMode === "labelled" && !effectiveTarget) {
+      setError("Labelled Evaluation requires selecting or entering a target column, or switch to Auto / Unlabelled mode.");
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -109,7 +146,8 @@ export const NewAuditPage: React.FC<Props> = ({
         execution_mode: executionMode,
         domain,
         task_type: taskType || undefined,
-        target_column: targetColumn || selectedDataset?.target_column || undefined,
+        audit_mode: auditMode,
+        target_column: auditMode === "unlabelled" ? undefined : effectiveTarget || undefined,
         primary_metric: primaryMetric || undefined,
         trust_model: trustModel,
         include_data_quality: includeDataQuality,
@@ -271,7 +309,7 @@ export const NewAuditPage: React.FC<Props> = ({
         <div>
           <h2 className="text-lg font-semibold">Configure &amp; Launch Audit</h2>
           <p className="mt-1 text-xs text-slate-500">
-            Follow Steps 1–7 to select your local artifacts, customize diagnostic checks, and run MetrivaAI&apos;s Core Engine.
+            Follow Steps 1–8 to select your model and dataset (target column is optional), review audit mode, and run MetrivaAI&apos;s Core Engine.
           </p>
         </div>
 
@@ -340,57 +378,139 @@ export const NewAuditPage: React.FC<Props> = ({
         </div>
 
         {/* Steps 3 & 4 */}
-        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 sm:grid-cols-2 xl:grid-cols-4 dark:border-slate-800 dark:bg-slate-800/30">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-              3. Domain
-            </label>
-            <select
-              value={domain}
-              onChange={(e) => setDomain(e.target.value)}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-            >
-              <option value="tabular">Tabular ML</option>
-              <option value="vision">Computer Vision</option>
-              <option value="nlp">NLP</option>
-              <option value="time_series">Time Series</option>
-            </select>
+        <div className="space-y-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 dark:border-slate-800 dark:bg-slate-800/30">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
+                3. Audit Domain
+              </label>
+              <select
+                value={domain}
+                onChange={(e) => setDomain(e.target.value)}
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              >
+                <option value="tabular">Tabular ML</option>
+                <option value="vision">Computer Vision</option>
+                <option value="nlp">NLP</option>
+                <option value="time_series">Time Series</option>
+              </select>
+            </div>
+            <div>
+              <label className="flex items-center text-xs font-semibold text-slate-700 dark:text-slate-200">
+                4. Target Column (Optional)
+                <InfoTooltip text="Select a target column only when your dataset has ground-truth labels. Leave unset for Mode B Unlabelled Auditing." />
+              </label>
+              {availableColumns.length > 0 ? (
+                <select
+                  aria-label="Target Column (Optional)"
+                  value={auditMode === "unlabelled" ? "" : targetColumn}
+                  disabled={auditMode === "unlabelled"}
+                  onChange={(e) => setTargetColumn(e.target.value)}
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800"
+                >
+                  <option value="">None — Unlabelled Dataset (Mode B)</option>
+                  {availableColumns.map((col) => (
+                    <option key={col} value={col}>
+                      {col}
+                      {col === suggestedTargetCol ? " (suggested)" : ""}
+                    </option>
+                  ))}
+                </select>
+              ) : (
+                <input
+                  type="text"
+                  aria-label="Target Column (Optional)"
+                  value={auditMode === "unlabelled" ? "" : targetColumn}
+                  disabled={auditMode === "unlabelled"}
+                  onChange={(e) => setTargetColumn(e.target.value)}
+                  placeholder="Optional (leave blank for unlabelled)"
+                  className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm disabled:opacity-50 dark:border-slate-700 dark:bg-slate-800"
+                />
+              )}
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Task Type (optional)
+              </label>
+              <input
+                type="text"
+                value={taskType}
+                onChange={(e) => setTaskType(e.target.value)}
+                placeholder="binary_classification, regression..."
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
+                Primary Metric Override
+              </label>
+              <input
+                type="text"
+                value={primaryMetric}
+                onChange={(e) => setPrimaryMetric(e.target.value)}
+                placeholder="accuracy, f1, rmse..."
+                className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+              />
+            </div>
           </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
-              4. Task Type (optional)
-            </label>
-            <input
-              type="text"
-              value={taskType}
-              onChange={(e) => setTaskType(e.target.value)}
-              placeholder="binary_classification, regression..."
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Target Column
-            </label>
-            <input
-              type="text"
-              value={targetColumn}
-              onChange={(e) => setTargetColumn(e.target.value)}
-              placeholder={selectedDataset?.target_column || "target"}
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
-              Primary Metric Override
-            </label>
-            <input
-              type="text"
-              value={primaryMetric}
-              onChange={(e) => setPrimaryMetric(e.target.value)}
-              placeholder="accuracy, f1, rmse..."
-              className="mt-1.5 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
-            />
+
+          {suggestedTargetCol && targetColumn !== suggestedTargetCol && auditMode !== "unlabelled" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-cyan-200 bg-cyan-50/70 px-3 py-2 text-xs text-cyan-950 dark:border-cyan-900 dark:bg-cyan-950/30 dark:text-cyan-200">
+              <span>
+                Suggested optional target detected: <code>{suggestedTargetCol}</code>
+                {suggestedTargetReason ? ` — ${suggestedTargetReason}` : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => setTargetColumn(suggestedTargetCol)}
+                className="rounded-md bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-700"
+              >
+                Use &quot;{suggestedTargetCol}&quot;
+              </button>
+            </div>
+          )}
+
+          <div className="space-y-2 border-t border-slate-200/80 pt-3 dark:border-slate-700/60">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                Audit Execution Mode (Labelled vs Unlabelled)
+              </span>
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs dark:border-slate-700 dark:bg-slate-900">
+                {(
+                  [
+                    { id: "auto", label: "Auto Detect" },
+                    { id: "labelled", label: "Labelled Evaluation" },
+                    { id: "unlabelled", label: "Unlabelled Audit" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAuditMode(opt.id)}
+                    className={`rounded-md px-2.5 py-1 font-medium transition ${
+                      auditMode === opt.id
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <p className="text-[11px] leading-relaxed text-slate-600 dark:text-slate-300">
+              {resolvedPreviewMode === "labelled" ? (
+                <>
+                  <strong>Mode A — Labelled Evaluation (target: <code>{effectiveTarget}</code>):</strong>{" "}
+                  Computes accuracy, precision, recall, F1, ROC-AUC, confusion matrix, data quality, robustness, explainability, and deployment readiness.
+                </>
+              ) : (
+                <>
+                  <strong>Mode B — Unlabelled Model Audit (no target required):</strong>{" "}
+                  Runs cleanly without ground-truth labels to analyze prediction distribution, confidence distribution, data quality, perturbation stability, feature importance, drift, latency, and deployment readiness. Label-dependent supervised metrics (accuracy, precision, recall, F1) will be clearly marked unavailable.
+                </>
+              )}
+            </p>
           </div>
         </div>
 
@@ -521,13 +641,13 @@ export const NewAuditPage: React.FC<Props> = ({
           <button
             type="submit"
             disabled={submitting || demoMode || !modelId || !datasetId}
-            className="inline-flex items-center gap-2 rounded-xl bg-sky-600 px-6 py-2.5 text-sm font-medium text-white shadow-sm hover:bg-sky-700 disabled:opacity-50"
+            className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 via-blue-600 to-violet-600 px-6 py-2.5 text-sm font-semibold text-white shadow-glow hover:opacity-95 disabled:opacity-50"
           >
             <PlayCircle className="h-4 w-4" />
             {submitting ? "Submitting..." : "Start Audit"}
           </button>
           <span className="text-xs text-slate-500">
-            7. Launch local audit and open live progress view
+            8. Launch audit and inspect Model Health, charts, and deployment status
           </span>
           {activeJob && (
             <span className="text-xs text-slate-500">

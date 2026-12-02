@@ -205,6 +205,7 @@ export const api = {
     target_column?: string;
     timestamp_column?: string;
     text_column?: string;
+    metadata?: Record<string, unknown>;
   }) =>
     requestJson<RegisteredDataset>("/datasets", {
       method: "POST",

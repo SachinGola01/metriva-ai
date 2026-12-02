@@ -210,6 +210,9 @@ def _render_audit_sections(
 
     # C. Performance
     perf = rep.performance
+    inf_diag = perf.get("inference_diagnostics") if isinstance(perf, dict) else None
+    default_mode = "labelled" if perf.get("available") else "unlabelled"
+    audit_mode_txt = str(perf.get("audit_mode") or default_mode)
     if perf.get("available"):
         m_rows = [(k, _fmt_num(v)) for k, v in (perf.get("metrics") or {}).items()]
         cm = perf.get("confusion_matrix")
@@ -228,14 +231,60 @@ def _render_audit_sections(
                 f"<thead><tr><th></th>{hdr}</tr></thead><tbody>{body}</tbody></table></div>"
             )
         perf_inner = (
-            f"<p>Task: <strong>{_esc(perf.get('task_type'))}</strong> | "
+            f"<p>Audit Mode: <strong>{_esc(audit_mode_txt.upper())}</strong> | "
+            f"Task: <strong>{_esc(perf.get('task_type'))}</strong> | "
             f"Samples: {_esc(perf.get('sample_count'))}</p>"
             + _kv_table(m_rows, "Metric", "Score")
             + cm_html
             + _section_charts_html(rep.visualizations, "performance")
         )
     else:
-        perf_inner = f'<div class="unavail-box">{_esc(perf.get("reason"))}</div>'
+        diag_rows: list[tuple[str, Any]] = []
+        if isinstance(inf_diag, dict) and inf_diag.get("available"):
+            p_dist = inf_diag.get("prediction_distribution") or {}
+            c_dist = inf_diag.get("confidence_distribution") or {}
+            if p_dist.get("kind") == "discrete":
+                for entry in (p_dist.get("counts") or [])[:10]:
+                    prop_pct = float(entry.get("proportion") or 0.0) * 100.0
+                    diag_rows.append(
+                        (
+                            f"Predicted Class '{entry.get('label')}'",
+                            f"{entry.get('count')} ({prop_pct:.1f}%)",
+                        )
+                    )
+            elif p_dist.get("summary"):
+                s = p_dist["summary"]
+                diag_rows.append(
+                    (
+                        "Predicted Output Summary",
+                        f"mean={_fmt_num(s.get('mean'))}, std={_fmt_num(s.get('std'))}, "
+                        f"range=[{_fmt_num(s.get('min'))}, {_fmt_num(s.get('max'))}]",
+                    )
+                )
+            if c_dist.get("available"):
+                diag_rows.append(
+                    (
+                        "Mean / Median Prediction Confidence",
+                        f"{float(c_dist.get('mean_confidence') or 0.0) * 100:.1f}% / "
+                        f"{float(c_dist.get('median_confidence') or 0.0) * 100:.1f}%",
+                    )
+                )
+        unavail_map = perf.get("unavailable_metrics") or perf.get("undefined_metrics") or {}
+        unavail_rows = [(k, v) for k, v in list(unavail_map.items())[:12]]
+        diag_tbl = (
+            _kv_table(diag_rows, "Unlabelled Inference Diagnostic", "Value") if diag_rows else ""
+        )
+        perf_inner = (
+            f"<p>Audit Mode: <strong>{_esc(audit_mode_txt.upper())}</strong></p>"
+            f'<div class="unavail-box">{_esc(perf.get("reason"))}</div>'
+            + diag_tbl
+            + (
+                _kv_table(unavail_rows, "Unavailable Supervised Metric", "Reason")
+                if unavail_rows
+                else ""
+            )
+            + _section_charts_html(rep.visualizations, "performance")
+        )
     perf_html = (
         '<section id="performance" class="card">'
         f"<h2>C. Model Performance</h2>{perf_inner}</section>"

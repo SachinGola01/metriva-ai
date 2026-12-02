@@ -288,6 +288,56 @@ def extract_csv_tables(
                     "undefined_reason": reason,
                 }
             )
+    else:
+        unavail_map = (
+            built.performance.get("unavailable_metrics")
+            or built.performance.get("undefined_metrics")
+            or {}
+        )
+        inf_diag = built.performance.get("inference_diagnostics") or {}
+        for mid, reason in unavail_map.items():
+            eval_rows.append(
+                {
+                    "metric_id": mid,
+                    "value": "",
+                    "status": "unavailable_unlabelled",
+                    "task_type": built.performance.get("task_type") or "unlabelled",
+                    "sample_count": (
+                        inf_diag.get("sample_count") if isinstance(inf_diag, dict) else ""
+                    ),
+                    "undefined_reason": reason,
+                }
+            )
+        if isinstance(inf_diag, dict) and inf_diag.get("available"):
+            p_dist = inf_diag.get("prediction_distribution") or {}
+            if p_dist.get("kind") == "discrete":
+                for entry in (p_dist.get("counts") or [])[:15]:
+                    summary_rows.append(
+                        {
+                            "report_kind": "audit",
+                            "section": "unlabelled_prediction_distribution",
+                            "record_key": str(entry.get("label")),
+                            "metric_or_field": "predicted_proportion",
+                            "value": entry.get("proportion"),
+                            "status": "measured",
+                            "severity": "info",
+                            "notes": f"count={entry.get('count')}",
+                        }
+                    )
+            c_dist = inf_diag.get("confidence_distribution") or {}
+            if c_dist.get("available"):
+                summary_rows.append(
+                    {
+                        "report_kind": "audit",
+                        "section": "unlabelled_confidence_distribution",
+                        "record_key": "mean_confidence",
+                        "metric_or_field": "mean_confidence",
+                        "value": c_dist.get("mean_confidence"),
+                        "status": "measured",
+                        "severity": "info",
+                        "notes": f"median={c_dist.get('median_confidence')}",
+                    }
+                )
     tables["evaluation_metrics"] = (CSV_TABLE_COLUMNS["evaluation_metrics"], eval_rows)
 
     # Data quality findings

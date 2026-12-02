@@ -17,8 +17,11 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+import numpy as np
+
 from metriva._version import __version__
 from metriva.adapters import ArtifactFormat, MissingDependencyError
+from metriva.benchmarking import BenchmarkConfig
 from metriva.core.enums import ModelDomain
 from metriva.core.exceptions import (
     MetrivaError,
@@ -76,6 +79,512 @@ from metriva.storage import (
 )
 
 _LOGGER = get_logger("metriva.local_agent.executor")
+
+_SUGGEST_TARGET_NAMES: tuple[str, ...] = (
+    "target",
+    "label",
+    "y",
+    "class",
+    "outcome",
+    "churn",
+    "fraud",
+    "survived",
+    "diagnosis",
+)
+_SUGGEST_ID_TOKENS: frozenset[str] = frozenset(
+    {"id", "uuid", "guid", "key", "record_no", "row_no", "account_no"}
+)
+_SUPERVISED_METRICS_UNLABELLED: tuple[str, ...] = (
+    "accuracy",
+    "precision",
+    "recall",
+    "f1",
+    "roc_auc",
+    "pr_auc",
+    "specificity",
+    "balanced_accuracy",
+    "mcc",
+    "confusion_matrix",
+)
+
+
+def _is_missing_scalar(val: Any) -> bool:
+    if val is None:
+        return True
+    if isinstance(val, float):
+        return math.isnan(val)
+    return bool(isinstance(val, str) and not val.strip())
+
+
+def suggest_optional_target_column(
+    loaded: Any, *, explicit_target: str | None = None
+) -> tuple[str | None, str | None, list[str]]:
+    """Conservatively suggest a target column only when naming and values show clear evidence."""
+    all_cols = [str(c) for c in (getattr(loaded, "feature_names", ()) or ())]
+    if explicit_target:
+        cols_with_target = (
+            all_cols if explicit_target in all_cols else [*all_cols, str(explicit_target)]
+        )
+        return None, None, cols_with_target
+
+    X_val = getattr(loaded, "X", None)
+    if X_val is None or not all_cols:
+        return None, None, all_cols
+
+    n_rows = int(getattr(loaded, "row_count", 0) or 0)
+    if n_rows < 2:
+        return None, None, all_cols
+
+    def _col_values(idx: int, col_name: str) -> list[Any]:
+        if hasattr(X_val, "iloc") and col_name in getattr(X_val, "columns", []):
+            return list(X_val[col_name].tolist())
+        arr = np.asarray(X_val, dtype=object)
+        if arr.ndim == 2 and idx < arr.shape[1]:
+            return list(arr[:, idx].tolist())
+        return []
+
+    for col_name in all_cols:
+        low = col_name.strip().lower()
+        matches_hint = (
+            low in _SUGGEST_TARGET_NAMES
+            or low.endswith("_target")
+            or low.endswith("_label")
+            or low.startswith("target_")
+        )
+        looks_like_id = (
+            low in _SUGGEST_ID_TOKENS
+            or low.endswith("_id")
+            or low.startswith("id_")
+            or "uuid" in low
+        )
+        if not matches_hint or looks_like_id:
+            continue
+
+        idx = all_cols.index(col_name)
+        vals = _col_values(idx, col_name)
+        if not vals:
+            continue
+        non_missing = [v for v in vals if not _is_missing_scalar(v)]
+        missing_share = 1.0 - (len(non_missing) / max(1, len(vals)))
+        if len(non_missing) < 2 or missing_share >= 0.5:
+            continue
+
+        unique_vals = {
+            repr(v) if not isinstance(v, (int, float, bool, str)) else str(v)
+            for v in non_missing
+        }
+        n_unique = len(unique_vals)
+        if n_unique < 2:
+            continue
+
+        all_numeric = all(
+            isinstance(v, (int, float, np.number)) and not isinstance(v, bool)
+            for v in non_missing
+        )
+        if not all_numeric and len(non_missing) >= 10 and (n_unique / len(non_missing)) >= 0.9:
+            continue
+
+        if n_unique <= 25:
+            reason = (
+                f"Column '{col_name}' matches standard target naming with {n_unique} "
+                f"distinct values across {len(non_missing)} non-missing rows."
+            )
+            return col_name, reason, all_cols
+        if all_numeric:
+            reason = (
+                f"Numeric column '{col_name}' matches target naming with "
+                f"{n_unique} distinct numeric values."
+            )
+            return col_name, reason, all_cols
+
+    return None, None, all_cols
+
+
+def resolve_effective_audit_target(
+    requested_target: str | None,
+    dataset_target: str | None,
+    audit_mode: str = "auto",
+) -> tuple[str | None, str | None, str]:
+    """Resolve `(load_target, exclude_column_in_unlabelled, resolved_audit_mode)` safely."""
+    mode_norm = (audit_mode or "auto").strip().lower()
+    if mode_norm not in {"auto", "labelled", "unlabelled"}:
+        raise ValidationError(
+            f"Unsupported audit_mode {audit_mode!r}. Expected 'auto', 'labelled', or 'unlabelled'."
+        )
+    candidate = (requested_target or "").strip() or (dataset_target or "").strip() or None
+    if mode_norm == "unlabelled":
+        return None, candidate, "unlabelled"
+    if mode_norm == "labelled":
+        if not candidate:
+            raise ValidationError(
+                "Labelled evaluation mode requires a target column. Select an optional "
+                "target column or switch to Unlabelled Model Audit mode."
+            )
+        return candidate, None, "labelled"
+    if candidate:
+        return candidate, None, "labelled"
+    return None, None, "unlabelled"
+
+
+def load_tabular_dataset_for_mode(
+    dataset_path: Path,
+    *,
+    load_target: str | None,
+    exclude_column: str | None,
+    seed: int,
+) -> Any:
+    """Load tabular dataset with optional ground-truth exclusion in explicit unlabelled mode."""
+    from metriva.cli.loaders import LoadedTabularDataset, load_tabular_dataset
+
+    loaded = load_tabular_dataset(dataset_path, target_column=load_target, seed=seed)
+    if (
+        load_target is None
+        and exclude_column
+        and exclude_column in loaded.feature_names
+        and len(loaded.feature_names) > 1
+    ):
+        keep_cols = [c for c in loaded.feature_names if c != exclude_column]
+        X_in = loaded.X
+        if hasattr(X_in, "drop") and hasattr(X_in, "columns"):
+            X_clean = X_in[keep_cols].copy()
+        else:
+            keep_idx = [i for i, c in enumerate(loaded.feature_names) if c != exclude_column]
+            X_clean = np.asarray(X_in)[:, keep_idx]
+        return LoadedTabularDataset(
+            X=X_clean,
+            y=None,
+            feature_names=tuple(keep_cols),
+            row_count=loaded.row_count,
+            warnings=(
+                *loaded.warnings,
+                f"Excluded ground-truth column '{exclude_column}' in unlabelled audit mode.",
+            ),
+        )
+    return loaded
+
+
+def _to_numpy_output(raw: Any) -> np.ndarray[Any, Any]:
+    if hasattr(raw, "detach") and callable(raw.detach):
+        raw = raw.detach()
+    if hasattr(raw, "cpu") and callable(raw.cpu):
+        raw = raw.cpu()
+    if hasattr(raw, "numpy") and callable(raw.numpy):
+        return np.asarray(raw.numpy())
+    return np.asarray(raw)
+
+
+def collect_inference_diagnostics(
+    adapter: Any,
+    X_in: Any,
+    *,
+    task_type: str | None = None,
+    has_labels: bool = False,
+) -> dict[str, Any]:
+    """Collect real prediction & confidence distributions without fabricating supervised metrics."""
+    unavail_map = (
+        {}
+        if (has_labels or task_type == "clustering")
+        else {
+            m: "Unavailable in unlabelled audit mode (requires ground-truth target labels)."
+            for m in _SUPERVISED_METRICS_UNLABELLED
+        }
+    )
+    try:
+        caps = adapter.get_capabilities()
+        if getattr(caps, "predict", None) is not True:
+            return {
+                "available": False,
+                "audit_mode": "labelled" if has_labels else "unlabelled",
+                "reason": "Model adapter does not support predict().",
+                "unavailable_supervised_metrics": unavail_map,
+            }
+        raw_pred = adapter.predict(X_in)
+        y_pred = _to_numpy_output(raw_pred)
+        if y_pred.ndim == 0 or y_pred.shape[0] == 0:
+            return {
+                "available": False,
+                "audit_mode": "labelled" if has_labels else "unlabelled",
+                "reason": "Model returned zero predictions.",
+                "unavailable_supervised_metrics": unavail_map,
+            }
+        if y_pred.ndim == 2 and y_pred.shape[1] == 1:
+            y_pred = y_pred.ravel()
+        elif y_pred.ndim > 1:
+            y_pred = y_pred.reshape(y_pred.shape[0], -1)[:, 0]
+
+        n_samples = int(y_pred.shape[0])
+        is_reg = task_type in {"regression", "time_series_forecasting"}
+        pred_dist: dict[str, Any]
+        if is_reg or (
+            np.issubdtype(y_pred.dtype, np.floating) and len(np.unique(y_pred)) > 20
+        ):
+            vals = y_pred.astype(float, copy=False)
+            finite = vals[np.isfinite(vals)]
+            if len(finite) == 0:
+                pred_dist = {"kind": "continuous", "summary": {}, "bins": []}
+            else:
+                lo, hi = float(np.min(finite)), float(np.max(finite))
+                if hi <= lo:
+                    bins = [{"range": f"{lo:.4g}", "count": len(finite), "proportion": 1.0}]
+                else:
+                    n_bins = min(8, max(3, len(np.unique(finite))))
+                    counts_arr, edges = np.histogram(finite, bins=n_bins)
+                    bins = [
+                        {
+                            "range": f"{float(edges[i]):.3g}-{float(edges[i + 1]):.3g}",
+                            "count": int(counts_arr[i]),
+                            "proportion": round(float(counts_arr[i]) / len(finite), 6),
+                        }
+                        for i in range(len(counts_arr))
+                    ]
+                pred_dist = {
+                    "kind": "continuous",
+                    "summary": {
+                        "min": round(lo, 6),
+                        "max": round(hi, 6),
+                        "mean": round(float(np.mean(finite)), 6),
+                        "median": round(float(np.median(finite)), 6),
+                        "std": round(float(np.std(finite)), 6),
+                    },
+                    "bins": bins,
+                }
+        else:
+            labels_raw, counts_raw = np.unique(y_pred, return_counts=True)
+            entries = [
+                {
+                    "label": LocalAgentExecutor._json_safe_cell(lbl),
+                    "count": int(cnt),
+                    "proportion": round(float(cnt) / n_samples, 6),
+                }
+                for lbl, cnt in zip(labels_raw[:50], counts_raw[:50], strict=True)
+            ]
+            ordered = sorted(entries, key=lambda item: item["count"], reverse=True)
+            pred_dist = {
+                "kind": "discrete",
+                "predicted_class_count": len(labels_raw),
+                "majority_class": ordered[0]["label"] if ordered else None,
+                "minority_class": ordered[-1]["label"] if ordered else None,
+                "counts": entries,
+            }
+
+        conf_dist: dict[str, Any] = {
+            "available": False,
+            "reason": "Model adapter does not expose meaningful predict_proba() confidence scores.",
+        }
+        if getattr(caps, "predict_proba", None) is True:
+            try:
+                proba = _to_numpy_output(adapter.predict_proba(X_in)).astype(float, copy=False)
+                if proba.ndim == 2 and proba.shape[0] == n_samples and proba.shape[1] >= 1:
+                    max_conf = (
+                        np.max(proba, axis=1)
+                        if proba.shape[1] >= 2
+                        else np.maximum(proba[:, 0], 1.0 - proba[:, 0])
+                    )
+                elif proba.ndim == 1 and proba.shape[0] == n_samples:
+                    max_conf = np.maximum(proba, 1.0 - proba)
+                else:
+                    max_conf = None
+                if (
+                    max_conf is not None
+                    and np.isfinite(max_conf).all()
+                    and float(np.min(max_conf)) >= -1e-6
+                    and float(np.max(max_conf)) <= 1.0 + 1e-6
+                ):
+                    clipped = np.clip(max_conf, 0.0, 1.0)
+                    conf_edges: list[float] = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+                    bin_rows: list[dict[str, Any]] = []
+                    for i in range(5):
+                        lo_b, hi_b = conf_edges[i], conf_edges[i + 1]
+                        if i == 4:
+                            cnt = int(np.sum((clipped >= lo_b) & (clipped <= hi_b)))
+                        else:
+                            cnt = int(np.sum((clipped >= lo_b) & (clipped < hi_b)))
+                        bin_rows.append(
+                            {
+                                "range": f"{lo_b:.1f}-{hi_b:.1f}",
+                                "count": cnt,
+                                "proportion": round(float(cnt) / n_samples, 6),
+                            }
+                        )
+                    conf_dist = {
+                        "available": True,
+                        "mean_confidence": round(float(np.mean(clipped)), 6),
+                        "median_confidence": round(float(np.median(clipped)), 6),
+                        "min_confidence": round(float(np.min(clipped)), 6),
+                        "max_confidence": round(float(np.max(clipped)), 6),
+                        "low_confidence_share": round(
+                            float(np.sum(clipped < 0.6)) / n_samples, 6
+                        ),
+                        "bins": bin_rows,
+                    }
+            except Exception as exc:
+                conf_dist = {
+                    "available": False,
+                    "reason": f"Confidence probabilities unavailable: {exc}",
+                }
+
+        return {
+            "available": True,
+            "audit_mode": "labelled" if has_labels else "unlabelled",
+            "sample_count": n_samples,
+            "prediction_distribution": pred_dist,
+            "confidence_distribution": conf_dist,
+            "unavailable_supervised_metrics": unavail_map,
+        }
+    except Exception as exc:
+        return {
+            "available": False,
+            "audit_mode": "labelled" if has_labels else "unlabelled",
+            "reason": f"Inference distribution unavailable: {exc}",
+            "unavailable_supervised_metrics": unavail_map,
+        }
+
+
+def run_benchmark_and_deployment(
+    client: Any,
+    *,
+    adapter: Any,
+    X_in: Any,
+    domain: str,
+    include_deployment: bool,
+    model_path: Path | None,
+    model_name: str,
+) -> tuple[Any, Any]:
+    """Run BenchmarkEngine once before audit_model and reuse in DeploymentReadinessEngine."""
+    if not include_deployment or domain != ModelDomain.TABULAR.value:
+        return None, None
+    bench_cfg = BenchmarkConfig(
+        warmup_iterations=1,
+        measured_iterations=5,
+        single_sample_iterations=5,
+    )
+    bench_res = None
+    try:
+        bench_res = client.benchmark_engine.benchmark(
+            adapter,
+            X_in,
+            model_name=model_name,
+            config=bench_cfg,
+            artifact_path=model_path,
+        )
+    except Exception:
+        bench_res = None
+    return bench_res, lambda: client.assess_deployment(
+        adapter,
+        X_in,
+        config=DeploymentConfig(),
+        artifact_path=model_path,
+        model_name=model_name,
+        benchmark_result=bench_res,
+    )
+
+
+def execute_audited_run(
+    client: Any,
+    *,
+    adapter: Any,
+    X_in: Any,
+    y_in: Any,
+    X_cur: Any = None,
+    y_cur: Any = None,
+    domain: str = "tabular",
+    task_type: str | None = None,
+    primary_metric: str | None = None,
+    additional_metrics: list[str] | None = None,
+    feature_names: tuple[str, ...] | None = None,
+    timestamp_column: str | None = None,
+    timestamps: tuple[Any, ...] | None = None,
+    test_timestamps: tuple[Any, ...] | None = None,
+    include_data_quality: bool = True,
+    include_evaluation: bool = True,
+    include_robustness: bool = True,
+    include_perturbation: bool = True,
+    include_drift: bool = True,
+    include_explainability: bool = True,
+    include_adversarial: bool = False,
+    include_deployment: bool = True,
+    include_advisor: bool = True,
+    include_health: bool = True,
+    universal_config: Any = None,
+    adversarial_config: Any = None,
+    model_path: Path | None = None,
+    model_name: str = "model",
+    resolved_audit_mode: str = "unlabelled",
+    target_column: str | None = None,
+    cancel_ev: threading.Event | None = None,
+    on_deployment_stage: Any = None,
+) -> Any:
+    """Shared target-optional orchestration reusing Benchmark, Audit, and Deployment engines."""
+    bench_res, assess_dep_fn = run_benchmark_and_deployment(
+        client,
+        adapter=adapter,
+        X_in=X_in,
+        domain=domain,
+        include_deployment=include_deployment,
+        model_path=model_path,
+        model_name=model_name,
+    )
+    report = client.audit_model(
+        adapter,
+        X_in,
+        y=y_in,
+        X_reference=X_in if X_cur is not None else None,
+        y_reference=y_in if X_cur is not None else None,
+        X_current=X_cur,
+        y_current=y_cur,
+        domain=domain,
+        task_type=task_type,
+        primary_metric=primary_metric,
+        additional_metrics=additional_metrics or None,
+        feature_names=feature_names,
+        timestamp_column=timestamp_column,
+        timestamps=timestamps,
+        test_timestamps=test_timestamps,
+        benchmark=bench_res,
+        include_data_quality=include_data_quality,
+        include_evaluation=include_evaluation,
+        include_robustness=include_robustness,
+        include_perturbation=include_perturbation,
+        include_drift=include_drift,
+        include_explainability=include_explainability,
+        include_adversarial=include_adversarial,
+        include_advisor=include_advisor,
+        include_health=include_health,
+        universal_config=universal_config,
+        adversarial_config=adversarial_config,
+    )
+    if cancel_ev is not None and cancel_ev.is_set():
+        raise InterruptedError("Cancelled after model audit.")
+
+    if assess_dep_fn is not None:
+        if on_deployment_stage is not None:
+            on_deployment_stage()
+        try:
+            dep = assess_dep_fn()
+            report = report.model_copy(update={"deployment_assessment": dep})
+        except Exception as exc:
+            report = report.model_copy(
+                update={"warnings": [*report.warnings, f"Deployment readiness skipped: {exc}"]}
+            )
+
+    resolved_task_str = (
+        report.evaluation_config.task_type.value
+        if report.evaluation_config is not None
+        else task_type
+    )
+    inf_diag = collect_inference_diagnostics(
+        adapter,
+        X_in,
+        task_type=resolved_task_str,
+        has_labels=(y_in is not None),
+    )
+    updated_meta = {
+        **(report.execution_metadata or {}),
+        "audit_mode": resolved_audit_mode,
+        "target_column": target_column,
+        "inference_diagnostics": inf_diag,
+    }
+    return report.model_copy(update={"execution_metadata": updated_meta})
 
 
 class LocalAgentExecutor:
@@ -447,6 +956,9 @@ class LocalAgentExecutor:
             row_count=profile.get("row_count"),
             feature_count=profile.get("feature_count"),
             feature_names=[str(f) for f in profile.get("feature_names") or []],
+            available_columns=[str(c) for c in profile.get("available_columns") or []],
+            suggested_target_column=profile.get("suggested_target_column"),
+            suggested_target_reason=profile.get("suggested_target_reason"),
             timestamp_column=profile.get("timestamp_column"),
             preview_rows=preview_rows,
             warnings=[str(w) for w in profile.get("warnings") or []],
@@ -549,6 +1061,9 @@ class LocalAgentExecutor:
         size_bytes = scoped.stat().st_size if scoped.is_file() else 0
         if domain == "tabular" and scoped.suffix.lower() not in {".npz", ".npy"}:
             loaded = load_tabular_dataset(scoped, target_column=target_column, allow_empty=True)
+            suggested_col, suggested_reason, avail_cols = suggest_optional_target_column(
+                loaded, explicit_target=target_column
+            )
             return {
                 "resolved_path": str(scoped),
                 "domain": domain,
@@ -557,6 +1072,9 @@ class LocalAgentExecutor:
                 "row_count": loaded.row_count,
                 "feature_count": len(loaded.feature_names),
                 "feature_names": list(loaded.feature_names),
+                "available_columns": avail_cols,
+                "suggested_target_column": suggested_col,
+                "suggested_target_reason": suggested_reason,
                 "warnings": list(loaded.warnings),
             }
         dom_loaded = load_domain_dataset(
@@ -887,10 +1405,7 @@ class LocalAgentExecutor:
     ) -> None:
         started_at = datetime.now(timezone.utc)
         try:
-            from metriva.cli.loaders import (
-                load_domain_dataset,
-                load_tabular_dataset,
-            )
+            from metriva.cli.loaders import load_domain_dataset
 
             if cancel_ev.is_set():
                 raise InterruptedError("Cancelled before execution.")
@@ -905,24 +1420,42 @@ class LocalAgentExecutor:
             trust = req.trust_model or self.config.trust_pickle_default
             adapter = self._load_agent_model_artifact(model_path, trust_model=trust)
 
+            load_target, exclude_col, resolved_audit_mode = resolve_effective_audit_target(
+                req.target_column,
+                None,
+                req.audit_mode,
+            )
+
             prep_bundle = None
             if (
                 req.domain == ModelDomain.TABULAR.value
                 and dataset_path.suffix.lower() not in {".npz", ".npy"}
                 and not (req.auto_prepare or req.preparation_config is not None)
             ):
-                loaded = load_tabular_dataset(
-                    dataset_path, target_column=req.target_column, seed=req.seed
+                loaded = load_tabular_dataset_for_mode(
+                    dataset_path,
+                    load_target=load_target,
+                    exclude_column=exclude_col,
+                    seed=req.seed,
                 )
                 cur_loaded = (
-                    load_tabular_dataset(cur_path, target_column=req.target_column, seed=req.seed)
+                    load_tabular_dataset_for_mode(
+                        cur_path,
+                        load_target=load_target,
+                        exclude_column=exclude_col,
+                        seed=req.seed,
+                    )
                     if cur_path is not None
                     else None
                 )
                 X_in: Any = loaded.X
-                y_in: Any = loaded.y
+                y_in: Any = loaded.y if resolved_audit_mode == "labelled" else None
                 X_cur: Any = cur_loaded.X if cur_loaded is not None else None
-                y_cur: Any = cur_loaded.y if cur_loaded is not None else None
+                y_cur: Any = (
+                    cur_loaded.y
+                    if cur_loaded is not None and resolved_audit_mode == "labelled"
+                    else None
+                )
                 feat_names: tuple[str, ...] | None = loaded.feature_names
                 ts_col: str | None = None
                 ts_vals: tuple[Any, ...] | None = None
@@ -931,31 +1464,40 @@ class LocalAgentExecutor:
                 req.auto_prepare or req.preparation_config is not None
             ):
                 raw_loaded = load_tabular_file_raw(dataset_path)
+                raw_data = raw_loaded["data"]
+                if (
+                    resolved_audit_mode == "unlabelled"
+                    and exclude_col
+                    and hasattr(raw_data, "columns")
+                    and exclude_col in raw_data.columns
+                    and len(raw_data.columns) > 1
+                ):
+                    raw_data = raw_data.drop(columns=[exclude_col])
                 prep_cfg = self._build_prep_config_from_payload(
                     domain=req.domain,
                     mode=str((req.preparation_config or {}).get("mode") or "assisted"),
-                    target_column=req.target_column,
+                    target_column=load_target,
                     time_column=req.timestamp_column,
                     overrides=req.preparation_config,
                 )
                 prep_engine = DataPreparationEngine()
                 compat_pre = prep_engine.check_compatibility(
-                    data=raw_loaded["data"],
+                    data=raw_data,
                     model=adapter,
-                    target=raw_loaded.get("target"),
+                    target=raw_loaded.get("target") if resolved_audit_mode == "labelled" else None,
                     config=prep_cfg,
                 )
                 if compat_pre.status.value == "incompatible":
                     reason = "; ".join(compat_pre.blocking_reasons) or compat_pre.summary
                     raise ValidationError(reason)
                 prep_bundle = prep_engine.prepare(
-                    raw_loaded["data"],
-                    target=raw_loaded.get("target"),
+                    raw_data,
+                    target=raw_loaded.get("target") if resolved_audit_mode == "labelled" else None,
                     config=prep_cfg,
                     model=adapter,
                 )
                 X_in = prep_bundle.train_features
-                y_in = prep_bundle.train_target
+                y_in = prep_bundle.train_target if resolved_audit_mode == "labelled" else None
                 X_cur = None
                 y_cur = None
                 feat_names = (
@@ -969,7 +1511,7 @@ class LocalAgentExecutor:
                     dataset_path,
                     domain=req.domain,
                     task_type=req.task_type,
-                    target_column=req.target_column,
+                    target_column=load_target,
                     text_column=req.text_column,
                     timestamp_column=req.timestamp_column,
                     seed=req.seed,
@@ -979,7 +1521,7 @@ class LocalAgentExecutor:
                         cur_path,
                         domain=req.domain,
                         task_type=req.task_type,
-                        target_column=req.target_column,
+                        target_column=load_target,
                         text_column=req.text_column,
                         timestamp_column=req.timestamp_column,
                         seed=req.seed,
@@ -988,9 +1530,13 @@ class LocalAgentExecutor:
                     else None
                 )
                 X_in = dom_loaded.X
-                y_in = dom_loaded.y
+                y_in = dom_loaded.y if resolved_audit_mode == "labelled" else None
                 X_cur = cur_dom.X if cur_dom is not None else None
-                y_cur = cur_dom.y if cur_dom is not None else None
+                y_cur = (
+                    cur_dom.y
+                    if cur_dom is not None and resolved_audit_mode == "labelled"
+                    else None
+                )
                 feat_names = dom_loaded.feature_names or None
                 ts_col = dom_loaded.timestamp_column
                 ts_vals = dom_loaded.timestamps
@@ -1028,18 +1574,17 @@ class LocalAgentExecutor:
             )
 
             with MetrivaClient(overrides={"evaluation": {"random_seed": req.seed}}) as client:
-                report = client.audit_model(
-                    adapter,
-                    X_in,
-                    y=y_in,
-                    X_reference=X_in if X_cur is not None else None,
-                    y_reference=y_in if X_cur is not None else None,
-                    X_current=X_cur,
-                    y_current=y_cur,
+                report = execute_audited_run(
+                    client,
+                    adapter=adapter,
+                    X_in=X_in,
+                    y_in=y_in,
+                    X_cur=X_cur,
+                    y_cur=y_cur,
                     domain=req.domain,
                     task_type=req.task_type,
                     primary_metric=req.primary_metric,
-                    additional_metrics=req.additional_metrics or None,
+                    additional_metrics=list(req.additional_metrics or []),
                     feature_names=feat_names,
                     timestamp_column=ts_col,
                     timestamps=ts_vals,
@@ -1051,30 +1596,23 @@ class LocalAgentExecutor:
                     include_drift=req.include_drift,
                     include_explainability=req.include_explainability,
                     include_adversarial=req.include_adversarial,
+                    include_deployment=req.include_deployment,
                     include_advisor=req.include_advisor,
                     include_health=req.include_health,
                     universal_config=u_cfg,
                     adversarial_config=adv_cfg,
-                )
-
-                if cancel_ev.is_set():
-                    raise InterruptedError("Cancelled after model audit.")
-
-                if req.include_deployment and req.domain == ModelDomain.TABULAR.value:
-                    self._update_audit_progress(
+                    model_path=model_path,
+                    model_name=req.model_name or model_path.stem,
+                    resolved_audit_mode="labelled" if y_in is not None else "unlabelled",
+                    target_column=load_target,
+                    cancel_ev=cancel_ev,
+                    on_deployment_stage=lambda: self._update_audit_progress(
                         audit_id,
                         status=JobLifecycleStatus.RUNNING,
                         progress_pct=70.0,
                         stage="assessing_deployment",
-                    )
-                    dep = client.assess_deployment(
-                        adapter,
-                        X_in,
-                        config=DeploymentConfig(),
-                        artifact_path=model_path,
-                        model_name=req.model_name or model_path.stem,
-                    )
-                    report = report.model_copy(update={"deployment_assessment": dep})
+                    ),
+                )
 
             if prep_bundle is not None:
                 report = report.model_copy(
@@ -1330,4 +1868,12 @@ class LocalAgentExecutor:
             self._closed = True
 
 
-__all__ = ["LocalAgentExecutor"]
+__all__ = [
+    "LocalAgentExecutor",
+    "collect_inference_diagnostics",
+    "execute_audited_run",
+    "load_tabular_dataset_for_mode",
+    "resolve_effective_audit_target",
+    "run_benchmark_and_deployment",
+    "suggest_optional_target_column",
+]

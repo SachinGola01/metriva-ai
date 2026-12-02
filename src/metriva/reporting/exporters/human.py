@@ -24,13 +24,32 @@ def format_human_from_dict(data: dict[str, Any]) -> str:
             f"Task: {ex.get('task_type')} | Framework: {ex.get('framework')}"
         )
         lines.append(f"  Readiness: {ex.get('deployment_readiness')}")
-        metrics = (data.get("performance") or {}).get("metrics") or {}
+        perf_blk = data.get("performance") or {}
+        metrics = perf_blk.get("metrics") or {}
+        audit_mode = perf_blk.get("audit_mode")
+        if audit_mode:
+            lines.append(f"  Audit Mode: {str(audit_mode).upper()}")
         if isinstance(metrics, dict) and metrics:
             top_m = ", ".join(
                 f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
                 for k, v in list(metrics.items())[:6]
             )
             lines.append(f"  Performance: {top_m}")
+        elif perf_blk.get("reason"):
+            lines.append(f"  Performance: {perf_blk.get('reason')}")
+        inf_diag = perf_blk.get("inference_diagnostics")
+        if isinstance(inf_diag, dict) and inf_diag.get("available"):
+            p_dist = inf_diag.get("prediction_distribution") or {}
+            if p_dist.get("kind") == "discrete" and p_dist.get("counts"):
+                dist_txt = ", ".join(
+                    f"{e.get('label')}:{e.get('count')}" for e in (p_dist.get("counts") or [])[:6]
+                )
+                lines.append(f"  Prediction Distribution: {dist_txt}")
+            c_dist = inf_diag.get("confidence_distribution") or {}
+            if c_dist.get("available"):
+                lines.append(
+                    f"  Mean Confidence: {float(c_dist.get('mean_confidence') or 0.0) * 100:.1f}%"
+                )
         univ = data.get("universal") or {}
         if isinstance(univ, dict) and univ:
             lines.append(

@@ -23,7 +23,6 @@ from metriva.core.exceptions import (
     ValidationError,
 )
 from metriva.core.logging import get_logger, redact_sensitive_text
-from metriva.deployment import DeploymentConfig
 from metriva.local_agent import (
     AgentAuditSubmitRequest,
     AgentCompareSubmitRequest,
@@ -33,6 +32,12 @@ from metriva.local_agent import (
 from metriva.local_agent.contracts import (
     AgentPrepareApplyRequest,
     AgentPrepareInspectRequest,
+)
+from metriva.local_agent.executor import (
+    execute_audited_run,
+    load_tabular_dataset_for_mode,
+    resolve_effective_audit_target,
+    suggest_optional_target_column,
 )
 from metriva.preparation import (
     DataPreparationEngine,
@@ -475,6 +480,13 @@ class WebPlatformService:
             profile = self._profile_scoped_dataset(scoped, req)
 
         resolved_p = Path(str(profile.get("resolved_path") or req.local_path))
+        merged_meta = dict(req.metadata or {})
+        if profile.get("available_columns") is not None:
+            merged_meta["available_columns"] = list(profile["available_columns"])
+        if profile.get("suggested_target_column"):
+            merged_meta["suggested_target_column"] = profile["suggested_target_column"]
+        if profile.get("suggested_target_reason"):
+            merged_meta["suggested_target_reason"] = profile["suggested_target_reason"]
         record = RegisteredDatasetRecord(
             name=req.name or resolved_p.name,
             domain=str(profile.get("domain") or req.domain),
@@ -489,7 +501,7 @@ class WebPlatformService:
             timestamp_column=req.timestamp_column or profile.get("timestamp_column"),
             text_column=req.text_column,
             validation_status="validated",
-            metadata=req.metadata,
+            metadata=merged_meta,
         )
         return self.repo.save_dataset(record)
 
@@ -497,6 +509,9 @@ class WebPlatformService:
         size_bytes = scoped.stat().st_size if scoped.is_file() else 0
         if req.domain == "tabular" and scoped.suffix.lower() not in {".npz", ".npy"}:
             loaded = load_tabular_dataset(scoped, target_column=req.target_column, allow_empty=True)
+            suggested_col, suggested_reason, avail_cols = suggest_optional_target_column(
+                loaded, explicit_target=req.target_column
+            )
             return {
                 "resolved_path": str(scoped),
                 "domain": "tabular",
@@ -505,6 +520,9 @@ class WebPlatformService:
                 "row_count": loaded.row_count,
                 "feature_count": len(loaded.feature_names),
                 "feature_names": list(loaded.feature_names),
+                "available_columns": avail_cols,
+                "suggested_target_column": suggested_col,
+                "suggested_target_reason": suggested_reason,
             }
         dom_loaded = load_domain_dataset(
             scoped,
@@ -929,6 +947,11 @@ class WebPlatformService:
                 "`trust_model=True` confirmation before execution."
             )
 
+        load_target, exclude_col, resolved_mode = resolve_effective_audit_target(
+            req.target_column,
+            ds_rec.target_column,
+            req.audit_mode,
+        )
         resolved_domain = req.domain or ds_rec.domain or model_rec.domain or "tabular"
         audit_id = str(uuid4())
         audit_rec = WebAuditRecord(
@@ -943,7 +966,7 @@ class WebPlatformService:
             current_stage="queued",
             domain=resolved_domain,
             task_type=req.task_type,
-            config=req.model_dump(mode="json"),
+            config={**req.model_dump(mode="json"), "resolved_audit_mode": resolved_mode},
         )
 
         if mode == WebExecutionMode.LOCAL_FIRST:
@@ -957,7 +980,8 @@ class WebPlatformService:
                 dataset_name=ds_rec.name,
                 domain=resolved_domain,
                 task_type=req.task_type,
-                target_column=req.target_column or ds_rec.target_column,
+                audit_mode=req.audit_mode,
+                target_column=exclude_col if resolved_mode == "unlabelled" else load_target,
                 current_dataset_path=cur_ds_rec.local_path if cur_ds_rec else None,
                 text_column=req.text_column or ds_rec.text_column,
                 timestamp_column=req.timestamp_column or ds_rec.timestamp_column,
@@ -1216,14 +1240,20 @@ class WebPlatformService:
             )
             adapter = load_model_for_cli(model_path, trust_model=effective_trust)
             domain_val = req.domain or ds_rec.domain or "tabular"
+            load_target, exclude_col, resolved_mode = resolve_effective_audit_target(
+                req.target_column,
+                ds_rec.target_column,
+                req.audit_mode,
+            )
             if domain_val == ModelDomain.TABULAR.value:
-                loaded = load_tabular_dataset(
+                loaded = load_tabular_dataset_for_mode(
                     ds_path,
-                    target_column=req.target_column or ds_rec.target_column,
+                    load_target=load_target,
+                    exclude_column=exclude_col,
                     seed=req.seed,
                 )
                 X_in: Any = loaded.X
-                y_in: Any = loaded.y
+                y_in: Any = loaded.y if resolved_mode == "labelled" else None
                 feat_names: tuple[str, ...] | None = loaded.feature_names
                 ts_vals = None
                 ts_col = None
@@ -1232,13 +1262,13 @@ class WebPlatformService:
                     ds_path,
                     domain=domain_val,
                     task_type=req.task_type,
-                    target_column=req.target_column or ds_rec.target_column,
+                    target_column=load_target,
                     text_column=req.text_column or ds_rec.text_column,
                     timestamp_column=req.timestamp_column or ds_rec.timestamp_column,
                     seed=req.seed,
                 )
                 X_in = dom_loaded.X
-                y_in = dom_loaded.y
+                y_in = dom_loaded.y if resolved_mode == "labelled" else None
                 feat_names = dom_loaded.feature_names or None
                 ts_vals = dom_loaded.timestamps
                 ts_col = dom_loaded.timestamp_column
@@ -1267,14 +1297,15 @@ class WebPlatformService:
                     if req.include_adversarial
                     else None
                 )
-                report = client.audit_model(
-                    adapter,
-                    X_in,
-                    y=y_in,
+                report = execute_audited_run(
+                    client,
+                    adapter=adapter,
+                    X_in=X_in,
+                    y_in=y_in,
                     domain=domain_val,
                     task_type=req.task_type,
                     primary_metric=req.primary_metric,
-                    additional_metrics=req.additional_metrics or None,
+                    additional_metrics=list(req.additional_metrics or []),
                     feature_names=feat_names,
                     timestamp_column=ts_col,
                     timestamps=ts_vals,
@@ -1285,20 +1316,16 @@ class WebPlatformService:
                     include_drift=req.include_drift,
                     include_explainability=req.include_explainability,
                     include_adversarial=req.include_adversarial,
+                    include_deployment=req.include_deployment,
                     include_advisor=req.include_advisor,
                     include_health=req.include_health,
                     universal_config=u_cfg,
                     adversarial_config=adv_cfg,
+                    model_path=model_path,
+                    model_name=model_rec.name,
+                    resolved_audit_mode="labelled" if y_in is not None else "unlabelled",
+                    target_column=load_target,
                 )
-                if req.include_deployment and domain_val == ModelDomain.TABULAR.value:
-                    dep = client.assess_deployment(
-                        adapter,
-                        X_in,
-                        config=DeploymentConfig(),
-                        artifact_path=model_path,
-                        model_name=model_rec.name,
-                    )
-                    report = report.model_copy(update={"deployment_assessment": dep})
 
             structured = ReportBuilder().build_audit_report(report)
             structured_dict = payload_to_dict(structured)

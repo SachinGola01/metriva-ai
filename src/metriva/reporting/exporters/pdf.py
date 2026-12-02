@@ -257,9 +257,9 @@ def render_pdf_bytes(
         story.append(_build_bar_drawing(shapes, colors, dim_bars))
         story.append(platypus.Spacer(1, 10))
 
-    # Performance metrics
+    # Performance metrics (Labelled or Unlabelled inference diagnostics)
     if built.performance.get("available") and built.performance.get("metrics"):
-        story.append(platypus.Paragraph("Performance Metrics", h2))
+        story.append(platypus.Paragraph("Performance Metrics (Labelled Evaluation)", h2))
         m_rows = [["Metric", "Value"]] + [
             [k, f"{v:.4f}" if isinstance(v, float) else str(v)]
             for k, v in list((built.performance.get("metrics") or {}).items())[:15]
@@ -275,6 +275,42 @@ def render_pdf_bytes(
             )
         )
         story.extend([mtbl, platypus.Spacer(1, 10)])
+    else:
+        story.append(platypus.Paragraph("Performance & Inference Summary", h2))
+        story.append(platypus.Paragraph(_pxml(built.performance.get("reason")), body))
+        inf_diag = built.performance.get("inference_diagnostics")
+        if isinstance(inf_diag, dict) and inf_diag.get("available"):
+            u_rows = [["Diagnostic", "Observed Value"]]
+            p_dist = inf_diag.get("prediction_distribution") or {}
+            c_dist = inf_diag.get("confidence_distribution") or {}
+            if p_dist.get("kind") == "discrete":
+                for entry in (p_dist.get("counts") or [])[:8]:
+                    prop_pct = float(entry.get("proportion") or 0.0) * 100.0
+                    u_rows.append(
+                        [
+                            f"Class {entry.get('label')}",
+                            f"{entry.get('count')} ({prop_pct:.1f}%)",
+                        ]
+                    )
+            if c_dist.get("available"):
+                u_rows.append(
+                    [
+                        "Mean Confidence",
+                        f"{float(c_dist.get('mean_confidence') or 0.0) * 100:.1f}%",
+                    ]
+                )
+            if len(u_rows) > 1:
+                utbl = platypus.Table(u_rows, colWidths=[200, 310])
+                utbl.setStyle(
+                    platypus.TableStyle(
+                        [
+                            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#e2e8f0")),
+                            ("GRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#cbd5e1")),
+                            ("FONTSIZE", (0, 0), (-1, -1), 9),
+                        ]
+                    )
+                )
+                story.extend([utbl, platypus.Spacer(1, 10)])
 
     # Findings & Recommendations
     issues = built.advisor.get("issues") or []

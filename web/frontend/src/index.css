@@ -14,3 +14,13 @@
     min-height: 100vh;
   }
 }
+
+.metriva-sidebar-bg {
+  background: radial-gradient(circle at 20% 0%, rgba(14, 165, 233, 0.16), transparent 45%),
+    radial-gradient(circle at 85% 92%, rgba(124, 58, 237, 0.22), transparent 50%),
+    linear-gradient(180deg, #0b1120 0%, #0f172a 58%, #131c35 100%);
+}
+
+.metriva-active-nav {
+  background: linear-gradient(90deg, #06b6d4 0%, #2563eb 52%, #7c3aed 100%);
+}

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -98,6 +98,7 @@ class AgentAuditSubmitRequest(MetrivaDomainModel):
     dataset_name: str | None = None
     domain: str = "tabular"
     task_type: str | None = None
+    audit_mode: Literal["auto", "labelled", "unlabelled"] = "auto"
     target_column: str | None = None
     current_dataset_path: str | None = None
     text_column: str | None = None
@@ -114,7 +115,7 @@ class AgentAuditSubmitRequest(MetrivaDomainModel):
     include_drift: bool = True
     include_explainability: bool = True
     include_adversarial: bool = False
-    include_deployment: bool = False
+    include_deployment: bool = True
     include_advisor: bool = True
     include_health: bool = True
     adversarial_epsilon: float = Field(default=0.05, gt=0.0, le=1.0)
@@ -193,6 +194,9 @@ class AgentUploadDatasetResponse(MetrivaDomainModel):
     row_count: int | None = None
     feature_count: int | None = None
     feature_names: list[str] = Field(default_factory=list)
+    available_columns: list[str] = Field(default_factory=list)
+    suggested_target_column: str | None = None
+    suggested_target_reason: str | None = None
     timestamp_column: str | None = None
     preview_rows: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)

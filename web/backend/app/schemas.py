@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field
 
@@ -54,6 +54,7 @@ class CreateAuditRequest(MetrivaDomainModel):
     execution_mode: WebExecutionMode | None = None
     domain: str | None = None
     task_type: str | None = None
+    audit_mode: Literal["auto", "labelled", "unlabelled"] = "auto"
     target_column: str | None = None
     timestamp_column: str | None = None
     text_column: str | None = None
@@ -69,7 +70,7 @@ class CreateAuditRequest(MetrivaDomainModel):
     include_drift: bool = True
     include_explainability: bool = True
     include_adversarial: bool = False
-    include_deployment: bool = False
+    include_deployment: bool = True
     include_advisor: bool = True
     include_health: bool = True
     adversarial_epsilon: float = Field(default=0.05, gt=0.0, le=1.0)

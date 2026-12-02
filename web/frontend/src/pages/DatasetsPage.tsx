@@ -41,6 +41,10 @@ export const DatasetsPage: React.FC<Props> = ({
   const [uploadPct, setUploadPct] = useState<number | null>(null);
   const [previewRows, setPreviewRows] = useState<Array<Record<string, unknown>>>([]);
   const [previewCols, setPreviewCols] = useState<string[]>([]);
+  const [suggestedTarget, setSuggestedTarget] = useState<{
+    column: string;
+    reason: string | null;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -83,7 +87,15 @@ export const DatasetsPage: React.FC<Props> = ({
           onProgress: (pct) => setUploadPct(pct),
         });
         setPreviewRows(uploaded.preview_rows ?? []);
-        setPreviewCols(uploaded.feature_names ?? []);
+        setPreviewCols(uploaded.available_columns ?? uploaded.feature_names ?? []);
+        if (uploaded.suggested_target_column) {
+          setSuggestedTarget({
+            column: uploaded.suggested_target_column,
+            reason: uploaded.suggested_target_reason ?? null,
+          });
+        } else {
+          setSuggestedTarget(null);
+        }
         saved = await api.registerDataset({
           name: name.trim() || selectedFile.name,
           domain,
@@ -92,10 +104,20 @@ export const DatasetsPage: React.FC<Props> = ({
           target_column: targetCol.trim() || undefined,
           timestamp_column: timestampCol.trim() || undefined,
           text_column: textCol.trim() || undefined,
+          metadata: {
+            ...(uploaded.available_columns ? { available_columns: uploaded.available_columns } : {}),
+            ...(uploaded.suggested_target_column
+              ? {
+                  suggested_target_column: uploaded.suggested_target_column,
+                  suggested_target_reason: uploaded.suggested_target_reason,
+                }
+              : {}),
+          },
         });
       } else {
         setPreviewRows([]);
         setPreviewCols([]);
+        setSuggestedTarget(null);
         saved = await api.registerDataset({
           name: name.trim() || undefined,
           domain,
@@ -108,7 +130,11 @@ export const DatasetsPage: React.FC<Props> = ({
       }
 
       setSuccessMsg(
-        `Registered '${saved.name}' (${saved.row_count ?? "?"} rows × ${saved.feature_count ?? "?"} features) locally.`,
+        `Registered '${saved.name}' (${saved.row_count ?? "?"} rows × ${saved.feature_count ?? "?"} features)${
+          saved.target_column
+            ? ` with target '${saved.target_column}'`
+            : " cleanly without target column (ready for unlabelled or optional-target audits)"
+        }.`,
       );
       setName("");
       setLocalPath("");
@@ -274,14 +300,14 @@ export const DatasetsPage: React.FC<Props> = ({
           </div>
           <div>
             <label className="flex items-center text-xs font-medium text-slate-600 dark:text-slate-300">
-              Target Column
-              <InfoTooltip text="Column name containing ground-truth labels or target values (e.g. 'target' or 'label'). Leave empty for unsupervised clustering." />
+              Target Column (optional)
+              <InfoTooltip text="Optional ground-truth label column (e.g. 'target' or 'label'). Leave blank for unlabelled datasets — MetrivaAI will never block uploads or force a target column." />
             </label>
             <input
               type="text"
               value={targetCol}
               onChange={(e) => setTargetCol(e.target.value)}
-              placeholder="target"
+              placeholder="Leave blank if unlabelled"
               className="mt-1 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
             />
           </div>
@@ -324,6 +350,22 @@ export const DatasetsPage: React.FC<Props> = ({
             </div>
           )}
         </div>
+
+        {suggestedTarget && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-cyan-200 bg-cyan-50/70 p-3 text-xs text-cyan-950 dark:border-cyan-900 dark:bg-cyan-950/30 dark:text-cyan-200">
+            <div>
+              <strong>Optional Target Suggestion:</strong> Column <code>{suggestedTarget.column}</code>{" "}
+              detected ({suggestedTarget.reason ?? "consistent target naming & distribution"}). Keep unlabelled or pick this target when launching an audit.
+            </div>
+            <button
+              type="button"
+              onClick={() => setTargetCol(suggestedTarget.column)}
+              className="rounded-lg bg-cyan-600 px-2.5 py-1 font-medium text-white hover:bg-cyan-700"
+            >
+              Use &quot;{suggestedTarget.column}&quot;
+            </button>
+          </div>
+        )}
 
         <div className="flex justify-end">
           <button
@@ -424,8 +466,22 @@ export const DatasetsPage: React.FC<Props> = ({
                     )}
                   </td>
                   <td className="px-4 py-3 space-x-1">
-                    {d.target_column && (
-                      <span className="text-xs font-mono">target={d.target_column}</span>
+                    {d.target_column ? (
+                      <span className="rounded bg-blue-50 px-1.5 py-0.5 text-xs font-mono text-blue-700 dark:bg-blue-950 dark:text-blue-300">
+                        target={d.target_column}
+                      </span>
+                    ) : (
+                      <span className="rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        unlabelled
+                      </span>
+                    )}
+                    {!d.target_column && typeof d.metadata?.suggested_target_column === "string" && (
+                      <span
+                        title={String(d.metadata?.suggested_target_reason ?? "Suggested optional target column")}
+                        className="rounded bg-cyan-50 px-1.5 py-0.5 text-[11px] font-mono text-cyan-700 dark:bg-cyan-950 dark:text-cyan-300"
+                      >
+                        suggested: {String(d.metadata.suggested_target_column)}
+                      </span>
                     )}
                     <StatusBadge value={d.validation_status} />
                     <StatusBadge value={d.execution_mode} />
