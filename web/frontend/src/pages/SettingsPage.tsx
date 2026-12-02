@@ -79,25 +79,27 @@ export const SettingsPage: React.FC<Props> = ({
             </div>
           )}
 
-          <div className="mt-4 space-y-2 text-sm">
-            <div className="flex justify-between">
+          <div className="mt-4 space-y-2.5 text-sm">
+            <div className="flex flex-wrap items-center justify-between gap-1">
               <span className="text-slate-500">Status</span>
               <StatusBadge value={settings?.agent.status ?? "disconnected"} />
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <span className="text-slate-500">Agent Endpoint</span>
-              <span className="font-mono">{settings?.agent.base_url ?? "Not paired"}</span>
+              <span className="break-all font-mono text-xs sm:text-sm sm:text-right">
+                {settings?.agent.base_url ?? "Not paired"}
+              </span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
               <span className="text-slate-500">Approved Roots</span>
-              <span className="font-mono text-xs">
+              <span className="break-all font-mono text-xs sm:text-right">
                 {settings?.agent.approved_roots?.join(", ") || "None"}
               </span>
             </div>
           </div>
 
           <form onSubmit={handlePair} className="mt-4 space-y-3 border-t pt-4 dark:border-slate-800">
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <input
                 type="text"
                 value={host}
@@ -134,28 +136,28 @@ export const SettingsPage: React.FC<Props> = ({
         <div className="space-y-6">
           <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
             <h2 className="text-base font-semibold">Platform &amp; Storage Configuration</h2>
-            <dl className="mt-3 space-y-2 text-sm">
-              <div className="flex justify-between">
+            <dl className="mt-3 space-y-2.5 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <dt className="text-slate-500">Default Execution Mode</dt>
                 <dd>
                   <StatusBadge value={settings?.default_execution_mode ?? "local_first"} />
                 </dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <dt className="text-slate-500">Server Execution</dt>
                 <dd>{settings?.allow_server_execution ? "Opt-In Enabled" : "Disabled"}</dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
                 <dt className="text-slate-500">Storage Engine</dt>
-                <dd className="font-mono">
+                <dd className="break-all font-mono text-xs sm:text-sm sm:text-right">
                   {settings?.storage_backend ?? "sqlite"} ({settings?.db_path})
                 </dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <dt className="text-slate-500">Telemetry</dt>
                 <dd>{settings?.telemetry_enabled ? "Enabled" : "Disabled (Local-First)"}</dd>
               </div>
-              <div className="flex justify-between">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <dt className="text-slate-500">MetrivaAI Version</dt>
                 <dd className="font-mono">{settings?.version ?? "0.1.0"}</dd>
               </div>

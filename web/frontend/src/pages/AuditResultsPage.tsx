@@ -76,14 +76,14 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
-        <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-lg font-semibold">{audit.model_name}</h2>
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-lg font-semibold break-words">{audit.model_name}</h2>
             <StatusBadge value={audit.status} />
             <StatusBadge value={audit.execution_mode} />
           </div>
-          <div className="mt-1 text-xs text-slate-500">
+          <div className="mt-1 break-all text-xs text-slate-500">
             Audit ID: <code>{audit.audit_id}</code> · Stage: {audit.current_stage} (
             {audit.progress_pct.toFixed(0)}%)
           </div>
@@ -218,16 +218,16 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
 
           <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
             {report.performance.available && report.performance.metrics && (
-              <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <h3 className="mb-3 text-base font-semibold">Evaluation Metrics</h3>
-                <div className="grid grid-cols-2 gap-2 text-sm">
+                <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
                   {Object.entries(report.performance.metrics).map(([k, v]) => (
                     <div
                       key={k}
-                      className="flex justify-between rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60"
+                      className="flex items-center justify-between gap-2 rounded-lg bg-slate-50 px-3 py-2 dark:bg-slate-800/60"
                     >
-                      <span className="text-slate-600 dark:text-slate-300">{k}</span>
-                      <span className="font-mono font-semibold">{Number(v).toFixed(4)}</span>
+                      <span className="truncate text-slate-600 dark:text-slate-300">{k}</span>
+                      <span className="shrink-0 font-mono font-semibold">{Number(v).toFixed(4)}</span>
                     </div>
                   ))}
                 </div>
@@ -235,9 +235,10 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
             )}
 
             {report.performance.confusion_matrix && (
-              <div className="rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
+              <div className="min-w-0 rounded-xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm dark:border-slate-800 dark:bg-slate-900">
                 <h3 className="mb-3 text-base font-semibold">Confusion Matrix</h3>
-                <table className="w-full border-collapse text-center text-xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[260px] border-collapse text-center text-xs">
                   <thead>
                     <tr>
                       <th className="p-2" />
@@ -262,7 +263,8 @@ export const AuditResultsPage: React.FC<Props> = ({ audit, onCancel, demoMode })
                       </tr>
                     ))}
                   </tbody>
-                </table>
+                  </table>
+                </div>
               </div>
             )}
           </div>

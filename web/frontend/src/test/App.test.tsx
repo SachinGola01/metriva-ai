@@ -294,4 +294,33 @@ describe("MetrivaAI Web Frontend", () => {
     expect(screen.getByText(/5\. Choose Audit Modules/i)).toBeInTheDocument();
     expect(screen.getByText(/Data Quality/i)).toBeInTheDocument();
   });
+
+  it("enforces fixed desktop sidebar, tablet compact rail toggle, and mobile collapsible drawer", async () => {
+    mockApiResponses();
+    render(<App />);
+    await waitFor(() => expect(screen.getByText("Total Audits")).toBeInTheDocument());
+
+    const sidebar = screen.getByLabelText("Sidebar Navigation");
+    const main = screen.getByRole("main");
+
+    // Fixed ~260px desktop width, never invalid Tailwind class w-68, and flex-1 main content
+    expect(sidebar.className).toContain("lg:w-[260px]");
+    expect(sidebar.className).toContain("md:w-20");
+    expect(sidebar.className).not.toContain("w-68");
+    expect(main.className).toContain("min-w-0");
+    expect(main.className).toContain("flex-1");
+
+    // Mobile drawer starts closed (-translate-x-full), opens on menu click, closes on nav selection
+    expect(sidebar.className).toContain("-translate-x-full");
+    fireEvent.click(screen.getByRole("button", { name: /Open navigation menu/i }));
+    expect(sidebar.className).toContain("translate-x-0");
+    fireEvent.click(screen.getByRole("button", { name: /^Models$/i }));
+    expect(sidebar.className).toContain("-translate-x-full");
+
+    // Tablet compact rail expands and collapses cleanly
+    fireEvent.click(screen.getByRole("button", { name: /Expand sidebar/i }));
+    expect(sidebar.className).toContain("md:w-[260px]");
+    fireEvent.click(screen.getByRole("button", { name: /Collapse sidebar/i }));
+    expect(sidebar.className).toContain("md:w-20");
+  });
 });

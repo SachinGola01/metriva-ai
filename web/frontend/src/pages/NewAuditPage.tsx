@@ -236,7 +236,7 @@ export const NewAuditPage: React.FC<Props> = ({
 
       <form
         onSubmit={handleStart}
-        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
         <div>
           <h2 className="text-lg font-semibold">Configure &amp; Launch Audit</h2>
@@ -252,7 +252,7 @@ export const NewAuditPage: React.FC<Props> = ({
         )}
 
         {/* Steps 1 & 2 */}
-        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 md:grid-cols-3 dark:border-slate-800 dark:bg-slate-800/30">
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 sm:grid-cols-2 xl:grid-cols-3 dark:border-slate-800 dark:bg-slate-800/30">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
               1. Select Registered Model
@@ -310,7 +310,7 @@ export const NewAuditPage: React.FC<Props> = ({
         </div>
 
         {/* Steps 3 & 4 */}
-        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 md:grid-cols-4 dark:border-slate-800 dark:bg-slate-800/30">
+        <div className="grid grid-cols-1 gap-4 rounded-xl border border-slate-200/80 bg-slate-50/50 p-4 sm:grid-cols-2 xl:grid-cols-4 dark:border-slate-800 dark:bg-slate-800/30">
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-200">
               3. Domain
@@ -383,7 +383,7 @@ export const NewAuditPage: React.FC<Props> = ({
               </label>
             )}
           </div>
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
             {modules.map((mod) => (
               <label
                 key={mod.key}

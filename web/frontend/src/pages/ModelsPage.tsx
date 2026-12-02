@@ -179,16 +179,16 @@ export const ModelsPage: React.FC<Props> = ({
 
       <form
         onSubmit={handleSubmit}
-        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
+        className="space-y-6 rounded-2xl border border-slate-200 bg-white p-4 sm:p-6 shadow-sm dark:border-slate-800 dark:bg-slate-900"
       >
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div>
+          <div className="min-w-0">
             <h2 className="text-lg font-semibold">Register or Import Model Artifact</h2>
             <p className="mt-1 text-xs text-slate-500">
               Select a model directly from your computer. In Mode A (Local-First), files transfer directly to your localhost Local Agent — never to a remote server.
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <StatusBadge value={mode} />
             <div className="inline-flex rounded-lg border border-slate-200 p-0.5 text-xs dark:border-slate-700">
               <button
@@ -289,7 +289,7 @@ export const ModelsPage: React.FC<Props> = ({
             )}
           </div>
 
-          <div className="grid grid-cols-1 gap-4 md:grid-cols-4">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
               <label className="block text-xs font-medium text-slate-600 dark:text-slate-300">
                 Execution Mode
@@ -440,7 +440,7 @@ export const ModelsPage: React.FC<Props> = ({
                   <tr key={m.model_id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
                     <td className="px-4 py-3 font-medium">
                       <div>{m.name}</div>
-                      <div className="max-w-xs truncate text-xs text-slate-500" title={m.local_path ?? ""}>
+                      <div className="max-w-[220px] sm:max-w-xs truncate text-xs text-slate-500" title={m.local_path ?? ""}>
                         {m.local_path}
                       </div>
                     </td>
